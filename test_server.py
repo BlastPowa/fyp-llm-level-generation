@@ -1,6 +1,5 @@
 """Unit and HTTP tests use fixture replies and temporary study folders."""
 import copy
-import csv
 import io
 import json
 from pathlib import Path
@@ -15,8 +14,7 @@ from uuid import uuid4
 from server import GameServer
 from providers import request_claude
 from level_testing import (
-    BASELINE, RISING_DEMO, RULES_HASH, PRESETS, validate_layout, feature_checks,
-    estimated_cost, dataset_summary
+    BASELINE, RISING_DEMO, RULES_HASH, PRESETS, validate_layout, feature_checks
 )
 
 
@@ -91,25 +89,6 @@ class LayoutTests(unittest.TestCase):
         layout.update({"title": "Untested route", "platforms": [{"x": 500, "y": 302, "width": 32, "height": 16}], "lava": []})
         self.assertEqual(validate_layout(layout), [])
 
-    def test_cost_is_labelled_estimate_and_uses_cached_rate(self):
-        self.assertEqual(estimated_cost(fixture_transport({"input": json.dumps({"request": "sample", "difficulty": "medium"})}, ""),
-                                        "gpt-5.4-mini"), 0.0009615)
-        self.assertIsNone(estimated_cost({"usage": {}}, "other-model"))
-
-    def test_metrics_use_unique_generations_and_started_sessions(self):
-        run = {"id": "a", "created_at": "", "status": "valid", "feature_checks": {}}
-        sessions = [
-            {"run_id": "a", "attempts": [{"outcome": "completed", "elapsed_ms": 10000},
-                                        {"outcome": "restart", "elapsed_ms": 2000}]},
-            {"run_id": "a", "attempts": [{"outcome": "completed", "elapsed_ms": 20000}]},
-            {"run_id": "a", "attempts": []}
-        ]
-        summary = dataset_summary([run], sessions)
-        self.assertEqual(summary["confirmed_completed_generations"], 1)
-        self.assertEqual(summary["confirmed_completion_rate_percent"], 100)
-        self.assertEqual(summary["rows"][0]["mean_restarts_per_session"], .5)
-        self.assertEqual(summary["rows"][0]["mean_success_seconds"], 15)
-
 
 class ServerTests(unittest.TestCase):
     provider = "openai"
@@ -144,10 +123,6 @@ class ServerTests(unittest.TestCase):
     def generate(self, prompt=None):
         return self.call("/api/generate", {"prompt": prompt or PRESETS["medium"]["prompt"], "difficulty": "medium"})[1]
 
-    def session(self, run):
-        return {"id": str(uuid4()), "run_id": run["id"], "revision": 1, "time_limit_seconds": 60,
-                "tester_code": "P01", "attempts": [{"outcome": "death", "elapsed_ms": 1000}], "feedback": {}}
-
     def test_connection_and_secret_redaction(self):
         self.assertTrue(self.call("/api/status")[1]["configured"])
         self.assertNotIn(self.server.api_key, json.dumps(self.call("/api/status")[1]))
@@ -168,7 +143,7 @@ class ServerTests(unittest.TestCase):
         run = self.generate()
         self.assertEqual(run["status"], "valid")
         self.assertEqual(run["rules_hash"], RULES_HASH)
-        self.assertEqual(self.call("/api/runs/"+run["id"])[1]["layout"], run["layout"])
+        self.assertEqual(self.call("/api/replay/"+run["id"])[1]["run"]["layout"], run["layout"])
         self.assertEqual(self.server.calls, 1)
         self.assertNotIn(self.server.api_key, json.dumps(run))
 
@@ -190,56 +165,23 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.call("/api/replay/not-an-id")[0], 404)
         self.assertEqual(self.server.calls, 3)
 
-    def test_invalid_output_and_api_failure_are_exported(self):
+    def records(self):
+        return [json.loads(p.read_text(encoding="utf-8")) for p in (Path(self.temp.name)/"generations").glob("*.json")]
+
+    def test_invalid_output_and_api_failure_are_recorded(self):
         invalid = self.generate("Return an invalid layout")
         failed = self.generate("Force API failure for testing")
         self.assertEqual(invalid["status"], "invalid_output")
         self.assertEqual(failed["status"], "api_error")
         self.assertIn("original_layout", invalid)
-        export = self.call("/api/export")[1]
-        self.assertEqual(len(export["generations"]), 2)
-        self.assertEqual(export["summary"]["valid_outputs"], 0)
+        self.assertEqual(sorted(r["status"] for r in self.records()), ["api_error", "invalid_output"])
+        self.assertEqual(self.call("/api/replays")[1]["replays"], [])
 
     def test_repeated_identical_outputs_remain_separate_generations(self):
         a, b = self.generate(), self.generate()
         self.assertNotEqual(a["id"], b["id"])
         self.assertEqual(a["layout_hash"], b["layout_hash"])
-        self.assertEqual(self.call("/api/runs")[1]["generations"], 2)
-
-    def test_session_revision_is_idempotent_and_append_only(self):
-        run = self.generate()
-        session = self.session(run)
-        self.assertEqual(self.call("/api/sessions", session)[0], 200)
-        newer = copy.deepcopy(session)
-        newer["revision"] = 2
-        newer["attempts"].append({"outcome": "completed", "elapsed_ms": 3000})
-        self.assertEqual(self.call("/api/sessions", newer)[0], 200)
-        self.assertEqual(self.call("/api/sessions", session)[1]["revision"], 2)
-        newer["revision"] = 3
-        newer["attempts"] = []
-        self.assertEqual(self.call("/api/sessions", newer)[0], 400)
-        self.assertEqual(self.call("/api/runs")[1]["rows"][0]["attempts"], 2)
-
-    def test_conditions_and_invalid_run_cannot_be_changed(self):
-        run = self.generate()
-        session = self.session(run)
-        self.call("/api/sessions", session)
-        session["revision"] = 2
-        session["time_limit_seconds"] = 120
-        self.assertEqual(self.call("/api/sessions", session)[0], 400)
-        invalid = self.generate("Create an invalid layout")
-        self.assertEqual(self.call("/api/sessions", self.session(invalid))[0], 400)
-
-    def test_csv_and_full_export_include_results_and_feedback(self):
-        run = self.generate()
-        session = self.session(run)
-        session["feedback"] = {"request_followed": "partly", "difficulty": 4, "fairness": 3, "enjoyment": 4, "notes": "sample"}
-        self.call("/api/sessions", session)
-        rows = list(csv.DictReader(io.StringIO(self.call("/api/export?format=csv")[1])))
-        self.assertEqual(rows[0]["request_partly"], "1")
-        self.assertEqual(rows[0]["deaths"], "1")
-        self.assertEqual(rows[0]["input_tokens"], "100")
-        self.assertEqual(self.call("/api/export")[1]["sessions"][0]["feedback"]["difficulty"], 4)
+        self.assertEqual(len(self.records()), 2)
 
 
 class ClaudeTests(unittest.TestCase):
@@ -282,7 +224,6 @@ class ClaudeTests(unittest.TestCase):
         self.assertEqual(run["request"]["output_config"]["format"]["type"], "json_schema")
         self.assertNotIn("store", run["request"])
         self.assertNotIn(self.server.api_key, json.dumps(run))
-        self.assertIsNone(run["estimated_cost_usd"])
         invalid = self.generate("Create an invalid layout")
         self.assertEqual(invalid["status"], "invalid_output")
         self.assertNotIn("layout", invalid)

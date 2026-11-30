@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.log
+*.tmp
+# Old screenshots and unused files kept locally only
+*-preview.jpg
+claude-live-preview.jpg
+level-2-preview.png
+rising-lava-practice.jpg
+rising-lava-preview.png
+level.json
+level-2.json
+Verification.txt

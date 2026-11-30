@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en-IE">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Reach the door</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="vendor/phaser.min.js"></script><script defer src="game.js"></script>
+</head>
+<body>
+<main>
+  <header><h1>Reach the door</h1><p>Describe a level, generate it, then try it out.</p></header>
+  <div class="layout">
+    <section aria-label="Game">
+      <div id="game" tabindex="0" aria-label="Platform game. Avoid lava and reach the door."></div>
+      <div class="controls"><button id="restart" type="button" disabled>Restart level</button><span class="keys">A / D or arrows to move · Space / W / Up to jump · R to restart</span></div>
+      <p id="play-status" role="status">Loading the practice level…</p>
+    </section>
+    <aside>
+      <h2>Describe the level</h2>
+      <form id="generation-form">
+        <label for="model">Model</label>
+        <select id="model" disabled>
+          <option value="claude-haiku-4-5-20251001">Claude Haiku 4.5</option>
+          <option value="claude-sonnet-4-6">Claude Sonnet 4.6</option>
+          <option value="claude-opus-4-6">Claude Opus 4.6</option>
+        </select>
+        <label class="sr-only" for="request">Level request</label>
+        <textarea id="request" rows="5" minlength="5" maxlength="1500" required placeholder="Make the floor lava that slowly rises, with platforms leading up to a higher door."></textarea>
+        <button id="generate" type="submit" disabled>Generate with Claude</button>
+      </form>
+      <p id="status" role="status" aria-live="polite">Checking the connection…</p>
+      <p class="hint">Ask for rising floor lava, a higher door and trick platforms that dodge your jumps. Restart resets the lava and rerolls the platform tricks.</p>
+      <details id="setup"><summary>Setup</summary>
+        <form id="gpt-settings">
+          <label id="key-label" for="api-key">Claude API key</label><input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
+          <label for="preset">Difficulty</label><select id="preset"><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select>
+          <button id="connect" type="submit">Save setup</button>
+        </form>
+        <p id="connection-status" role="status"></p>
+        <p class="hint">The key is saved encrypted for your Windows account on this PC.</p>
+        <button id="forget-key" type="button">Forget saved key</button>
+        <p class="hint"><a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">Get a Claude API key</a>. Claim eligible Max API credit in Claude Settings → Billing.</p>
+      </details>
+    </aside>
+  </div>
+  <section class="note" aria-label="Prompt and result note">
+    <h2>Quick note</h2>
+    <div class="note-grid">
+      <div><h3>Our prompt</h3><p id="note-prompt">No request yet.</p></div>
+      <div><h3>What it gave us</h3><p id="note-result">Hand-written practice level. Nothing generated yet.</p></div>
+      <div><label for="issue">Issue noted</label><textarea id="issue" rows="3" placeholder="e.g. The second platform was too high to reach."></textarea></div>
+    </div>
+    <button id="copy-note" type="button">Copy note</button><span id="note-status" role="status"></span>
+  </section>
+</main>
+</body>
+</html>

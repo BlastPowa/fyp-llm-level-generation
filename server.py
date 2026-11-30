@@ -131,6 +131,23 @@ class GameHandler(SimpleHTTPRequestHandler):
                 runs, sessions = self.server.records(), self.server.sessions()
                 result = dataset_summary(runs, sessions)
                 return self.send_json(200, result)
+            if url.path == "/api/replays":
+                # Saved valid replies made under the current rules. Listing and replaying never call a model.
+                rows = [{"id": r["id"], "created_at": r["created_at"], "model": r.get("returned_model") or r["requested_model"],
+                         "title": r["layout"].get("title", ""), "prompt": r.get("prompt", "")}
+                        for r in self.server.records()
+                        if r.get("status") == "valid" and r.get("rules_hash") == RULES_HASH and isinstance(r.get("layout"), dict)]
+                return self.send_json(200, {"replays": rows})
+            if url.path.startswith("/api/replay/"):
+                identifier = url.path.removeprefix("/api/replay/")
+                path = self.server.log_directory / "generations" / (identifier + ".json")
+                if not ID_PATTERN.fullmatch(identifier) or not path.exists():
+                    return self.send_json(404, {"error": "Unknown saved level."})
+                run = json.loads(path.read_text(encoding="utf-8"))
+                if run.get("status") != "valid" or run.get("rules_hash") != RULES_HASH:
+                    return self.send_json(409, {"error": "This saved level was made under older game rules."})
+                # The saved layout is checked again with today's validator. Nothing is repaired.
+                return self.send_json(200, {"run": run, "check_errors": validate_layout(run["layout"])})
             if url.path.startswith("/api/runs/"):
                 identifier = url.path.removeprefix("/api/runs/")
                 if not ID_PATTERN.fullmatch(identifier):

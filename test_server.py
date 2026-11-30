@@ -172,6 +172,24 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.server.calls, 1)
         self.assertNotIn(self.server.api_key, json.dumps(run))
 
+    def test_replay_lists_current_valid_runs_and_rechecks_without_calling_model(self):
+        valid, invalid = self.generate(), self.generate("Return an invalid layout")
+        old = self.generate()
+        old_path = Path(self.temp.name)/"generations"/(old["id"]+".json")
+        saved = json.loads(old_path.read_text(encoding="utf-8"))
+        saved["rules_hash"] = "older-rules"
+        old_path.write_text(json.dumps(saved), encoding="utf-8")
+        listed = [r["id"] for r in self.call("/api/replays")[1]["replays"]]
+        self.assertEqual(listed, [valid["id"]])
+        status, replay = self.call("/api/replay/"+valid["id"])
+        self.assertEqual(status, 200)
+        self.assertEqual(replay["check_errors"], [])
+        self.assertEqual(replay["run"]["layout"], valid["layout"])
+        self.assertEqual(self.call("/api/replay/"+invalid["id"])[0], 409)
+        self.assertEqual(self.call("/api/replay/"+old["id"])[0], 409)
+        self.assertEqual(self.call("/api/replay/not-an-id")[0], 404)
+        self.assertEqual(self.server.calls, 3)
+
     def test_invalid_output_and_api_failure_are_exported(self):
         invalid = self.generate("Return an invalid layout")
         failed = self.generate("Force API failure for testing")

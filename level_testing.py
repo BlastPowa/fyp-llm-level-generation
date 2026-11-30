@@ -1,8 +1,6 @@
-"""Shared level contract, validation and study summaries."""
+"""Shared level rules, the JSON format sent to the model and the layout checks."""
 import hashlib
 import json
-import math
-import statistics
 
 VERSION = "level-generation-v3-trick-platforms"
 MODEL = "gpt-5.4-mini-2026-03-17"
@@ -184,73 +182,3 @@ def feature_checks(layout, preset_id):
     return {"platform_count": len(layout["platforms"]) == expected["platforms"],
             "lava_count": len(layout["lava"]) == expected["lava"]}
 
-
-def estimated_cost(response, requested_model):
-    if requested_model not in (MODEL, "gpt-5.4-mini"):
-        return None
-    usage = response.get("usage") or {}
-    inp, out = usage.get("input_tokens"), usage.get("output_tokens")
-    if type(inp) is not int or type(out) is not int or min(inp, out) < 0:
-        return None
-    cached = (usage.get("input_tokens_details") or {}).get("cached_tokens", 0)
-    if type(cached) is not int or not 0 <= cached <= inp:
-        return None
-    return round(((inp-cached)*0.75 + cached*0.075 + out*4.5)/1_000_000, 8)
-
-
-def mean(values):
-    return round(statistics.mean(values), 3) if values else None
-
-
-def median(values):
-    return round(statistics.median(values), 3) if values else None
-
-
-def run_summary(run, sessions):
-    attempts = [a for s in sessions for a in s["attempts"]]
-    completed = [a["elapsed_ms"]/1000 for a in attempts if a["outcome"] == "completed"]
-    started_sessions = [s for s in sessions if s["attempts"]]
-    restarts = sum(a["outcome"] == "restart" for a in attempts)
-    checks = run.get("feature_checks", {})
-    return {
-        "run_id": run["id"], "created_at": run.get("created_at"), "status": run["status"],
-        "provider": run.get("provider"), "model": run.get("returned_model", run.get("requested_model")),
-        "prompt": run.get("prompt"), "difficulty": run.get("difficulty"),
-        "preset_id": run.get("preset_id"), "layout_hash": run.get("layout_hash"),
-        "valid": run["status"] == "valid",
-        "feature_checks_passed": sum(checks.values()), "feature_checks_total": len(checks),
-        "count_feature_match_percent": round(100*sum(checks.values())/len(checks), 2) if checks else None,
-        "request_yes": sum(s.get("feedback", {}).get("request_followed") == "yes" for s in sessions),
-        "request_partly": sum(s.get("feedback", {}).get("request_followed") == "partly" for s in sessions),
-        "request_no": sum(s.get("feedback", {}).get("request_followed") == "no" for s in sessions),
-        "median_difficulty_rating": median([s["feedback"]["difficulty"] for s in sessions if s.get("feedback", {}).get("difficulty") is not None]),
-        "median_fairness_rating": median([s["feedback"]["fairness"] for s in sessions if s.get("feedback", {}).get("fairness") is not None]),
-        "median_enjoyment_rating": median([s["feedback"]["enjoyment"] for s in sessions if s.get("feedback", {}).get("enjoyment") is not None]),
-        "started_sessions": len(started_sessions), "attempts": len(attempts),
-        "completed_attempts": len(completed),
-        "deaths": sum(a["outcome"] == "death" for a in attempts),
-        "restarts": restarts, "mean_restarts_per_session": round(restarts/len(started_sessions), 3) if started_sessions else None,
-        "timeouts": sum(a["outcome"] == "timeout" for a in attempts),
-        "unfinished_attempts": sum(a["outcome"] == "unfinished" for a in attempts),
-        "confirmed_completion": bool(completed),
-        "mean_success_seconds": mean(completed), "median_success_seconds": median(completed),
-        "latency_ms": run.get("latency_ms"), "usage": run.get("usage"),
-        "input_tokens": (run.get("usage") or {}).get("input_tokens"),
-        "output_tokens": (run.get("usage") or {}).get("output_tokens"),
-        "estimated_cost_usd": run.get("estimated_cost_usd")
-    }
-
-
-def dataset_summary(runs, sessions):
-    rows = [run_summary(r, [s for s in sessions if s["run_id"] == r["id"]]) for r in runs]
-    received = [r for r in runs if isinstance(r.get("response"), dict)]
-    valid = [r for r in rows if r["valid"]]
-    tested = [r for r in valid if r["started_sessions"]]
-    completed = [r for r in tested if r["confirmed_completion"]]
-    return {"generations": len(runs), "provider_responses": len(received),
-            "valid_outputs": len(valid),
-            "valid_output_rate_percent": round(100*len(valid)/len(received), 2) if received else None,
-            "end_to_end_valid_yield_percent": round(100*len(valid)/len(runs), 2) if runs else None,
-            "playtested_generations": len(tested), "confirmed_completed_generations": len(completed),
-            "confirmed_completion_rate_percent": round(100*len(completed)/len(tested), 2) if tested else None,
-            "untested_valid_generations": len(valid)-len(tested), "rows": rows}

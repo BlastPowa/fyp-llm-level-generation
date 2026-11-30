@@ -1,7 +1,5 @@
-"""Local level-generation API and replayable study records. Standard library only."""
+"""Local server: serves the game, calls the model, checks the reply and keeps a record. Standard library only."""
 import argparse
-import csv
-import io
 import json
 import os
 from pathlib import Path
@@ -10,14 +8,13 @@ import threading
 import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError, URLError
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 from uuid import uuid4
 from providers import PROVIDERS, MODEL_CHOICES, payload_for, request_claude, text_for, explain_http_error
 from key_store import KeyStore
 from level_testing import (
-    VERSION, RULES, RULES_HASH, PRESETS, BASELINE, RISING_DEMO,
-    validate_layout, feature_checks, estimated_cost, dataset_summary
+    VERSION, RULES, RULES_HASH, PRESETS, RISING_DEMO, validate_layout, feature_checks
 )
 
 ROOT = Path(__file__).parent
@@ -76,9 +73,6 @@ class GameServer(ThreadingHTTPServer):
         return sorted((json.loads(p.read_text(encoding="utf-8")) for p in folder.glob("*.json")),
                       key=lambda r: r["created_at"], reverse=True)
 
-    def sessions(self):
-        folder = self.log_directory / "sessions"
-        return [json.loads(p.read_text(encoding="utf-8")) for p in folder.glob("*.json")]
 
 
 class GameHandler(SimpleHTTPRequestHandler):
@@ -127,10 +121,6 @@ class GameHandler(SimpleHTTPRequestHandler):
                               "rules": RULES, "rules_hash": RULES_HASH, "presets": PRESETS,
                               "baseline": RISING_DEMO}
                 return self.send_json(200, result)
-            if url.path == "/api/runs":
-                runs, sessions = self.server.records(), self.server.sessions()
-                result = dataset_summary(runs, sessions)
-                return self.send_json(200, result)
             if url.path == "/api/replays":
                 # Saved valid replies made under the current rules. Listing and replaying never call a model.
                 rows = [{"id": r["id"], "created_at": r["created_at"], "model": r.get("returned_model") or r["requested_model"],
@@ -148,16 +138,6 @@ class GameHandler(SimpleHTTPRequestHandler):
                     return self.send_json(409, {"error": "This saved level was made under older game rules."})
                 # The saved layout is checked again with today's validator. Nothing is repaired.
                 return self.send_json(200, {"run": run, "check_errors": validate_layout(run["layout"])})
-            if url.path.startswith("/api/runs/"):
-                identifier = url.path.removeprefix("/api/runs/")
-                if not ID_PATTERN.fullmatch(identifier):
-                    return self.send_json(404, {"error": "Unknown generation."})
-                path = self.server.log_directory / "generations" / (identifier + ".json")
-                if not path.exists():
-                    return self.send_json(404, {"error": "Unknown generation."})
-                return self.send_json(200, json.loads(path.read_text(encoding="utf-8")))
-            if url.path == "/api/export":
-                return self.export(parse_qs(url.query).get("format", ["json"])[0])
             public = ("/", "/index.html", "/game.js", "/style.css", "/vendor/phaser.min.js",
                       "/assets/player.png", "/assets/brick.png", "/assets/door.png")
             if url.path not in public:
@@ -186,8 +166,6 @@ class GameHandler(SimpleHTTPRequestHandler):
                 return self.forget_key()
             if self.path == "/api/generate":
                 return self.generate(body)
-            if self.path == "/api/sessions":
-                return self.save_session(body)
             self.send_json(404, {"error": "Unknown endpoint."})
         except (ValueError, TypeError, KeyError) as error:
             self.send_json(400, {"error": str(error)[:180] or "Invalid request."})
@@ -270,10 +248,6 @@ class GameHandler(SimpleHTTPRequestHandler):
                     raise ValueError("The API returned an unsupported response.")
                 record["returned_model"] = response.get("model", model)
                 record["usage"] = response.get("usage")
-                record["estimated_cost_usd"] = estimated_cost(response, model) if self.server.provider == "openai" else None
-                record["price_note"] = ("USD estimate at 18 Nov 2026 standard GPT-5.4 mini rates, excluding fees/taxes."
-                                        if self.server.provider == "openai" else
-                                        "No Claude cost estimate. Check Claude Console for credit and charges.")
                 record["raw_text"] = text_for(self.server.provider, response)
                 layout = json.loads(record["raw_text"])
                 record["validation_errors"] = validate_layout(layout)
@@ -301,88 +275,6 @@ class GameHandler(SimpleHTTPRequestHandler):
             with self.server.lock:
                 self.server.inflight = False
         self.send_json(200, record)
-
-    def save_session(self, body):
-        sid, rid = body.get("id"), body.get("run_id")
-        if not isinstance(sid, str) or not ID_PATTERN.fullmatch(sid):
-            raise ValueError("Invalid session ID.")
-        if rid != "baseline":
-            if not isinstance(rid, str) or not ID_PATTERN.fullmatch(rid):
-                raise ValueError("Invalid generation ID.")
-            run_path = self.server.log_directory / "generations" / (rid + ".json")
-            if not run_path.exists():
-                raise ValueError("This generation cannot be played.")
-            saved_run = json.loads(run_path.read_text(encoding="utf-8"))
-            if saved_run["status"] != "valid" or saved_run.get("rules_hash") != RULES_HASH:
-                raise ValueError("This generation does not match the current game rules.")
-        revision, attempts = body.get("revision"), body.get("attempts")
-        limit = body.get("time_limit_seconds")
-        if type(limit) not in (int, float) or not 0 <= limit <= 300:
-            raise ValueError("Attempt limit must be between 0 and 300 seconds.")
-        if type(revision) is not int or revision < 1 or not isinstance(attempts, list) or len(attempts) > 100:
-            raise ValueError("Invalid session revision or attempt count.")
-        for attempt in attempts:
-            if not isinstance(attempt, dict) or attempt.get("outcome") not in ("death", "restart", "completed", "unfinished", "timeout"):
-                raise ValueError("Invalid attempt outcome.")
-            ms = attempt.get("elapsed_ms")
-            if type(ms) not in (int, float) or not 0 <= ms <= 3600000:
-                raise ValueError("Invalid attempt time.")
-        feedback = body.get("feedback", {})
-        if not isinstance(feedback, dict) or set(feedback) - {"request_followed", "difficulty", "fairness", "enjoyment", "notes"}:
-            raise ValueError("Invalid feedback.")
-        if feedback.get("request_followed", "unassessed") not in ("unassessed", "yes", "partly", "no"):
-            raise ValueError("Invalid request-adherence rating.")
-        for field in ("difficulty", "fairness", "enjoyment"):
-            if feedback.get(field) is not None and (type(feedback[field]) is not int or not 1 <= feedback[field] <= 5):
-                raise ValueError("Ratings must be from 1 to 5.")
-        notes = feedback.get("notes", "")
-        tester = body.get("tester_code", "")
-        if not isinstance(notes, str) or len(notes) > 500 or not isinstance(tester, str) or len(tester) > 40:
-            raise ValueError("Notes or tester code is too long.")
-        clean = {"id": sid, "run_id": rid, "revision": revision, "version": VERSION,
-                 "rules_hash": RULES_HASH, "tester_code": tester, "time_limit_seconds": limit,
-                 "attempts": attempts, "feedback": feedback, "updated_at": timestamp()}
-        path = self.server.log_directory / "sessions" / (sid + ".json")
-        with self.server.lock:
-            if path.exists():
-                previous = json.loads(path.read_text(encoding="utf-8"))
-                if previous["run_id"] != rid:
-                    raise ValueError("A session cannot switch generations.")
-                if previous["revision"] >= revision:
-                    return self.send_json(200, {"saved": True, "revision": previous["revision"]})
-                if previous["attempts"] and (previous["tester_code"] != tester or previous["time_limit_seconds"] != limit):
-                    raise ValueError("Start a new session to change the testing conditions.")
-                if attempts[:len(previous["attempts"])] != previous["attempts"]:
-                    raise ValueError("Saved attempts cannot be replaced.")
-            write_json(path, clean)
-        self.send_json(200, {"saved": True, "revision": revision})
-
-    def export(self, format):
-        runs, sessions = self.server.records(), self.server.sessions()
-        summary = dataset_summary(runs, sessions)
-        if format == "csv":
-            fields = ["run_id", "created_at", "status", "provider", "model", "prompt", "difficulty",
-                      "preset_id", "layout_hash", "valid", "feature_checks_passed", "feature_checks_total", "count_feature_match_percent",
-                      "request_yes", "request_partly", "request_no", "median_difficulty_rating",
-                      "median_fairness_rating", "median_enjoyment_rating",
-                      "started_sessions", "attempts", "completed_attempts", "deaths", "restarts",
-                      "mean_restarts_per_session", "timeouts", "unfinished_attempts", "confirmed_completion",
-                      "mean_success_seconds", "median_success_seconds", "latency_ms",
-                      "input_tokens", "output_tokens", "estimated_cost_usd"]
-            stream = io.StringIO(newline="")
-            writer = csv.DictWriter(stream, fieldnames=fields, extrasaction="ignore")
-            writer.writeheader()
-            for row in summary["rows"]:
-                # Spreadsheet-safe cells for user and model text.
-                safe = {k: ("'" + v if isinstance(v, str) and v.startswith(("=", "+", "-", "@")) else v)
-                        for k, v in row.items()}
-                writer.writerow(safe)
-            return self.send_bytes(200, stream.getvalue().encode("utf-8-sig"), "text/csv", "level-test-results.csv")
-        if format != "json":
-            return self.send_json(400, {"error": "Choose JSON or CSV."})
-        data = {"exported_at": timestamp(), "version": VERSION, "rules": RULES,
-                "rules_hash": RULES_HASH, "summary": summary, "generations": runs, "sessions": sessions}
-        self.send_bytes(200, json.dumps(data, indent=2, ensure_ascii=False).encode(), "application/json", "level-test-records.json")
 
 
 def serve(port=8871, provider="claude"):

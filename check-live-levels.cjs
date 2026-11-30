@@ -5,21 +5,28 @@ const fs = require('node:fs');
 (async () => {
   const browser = await chromium.launch({channel:'chrome',headless:true});
   const page = await browser.newPage({viewport:{width:1440,height:1100}});
-  const errors = [], results = [];
+  const errors = [], results = [], posts = [];
   page.on('pageerror',error => errors.push(error.message));
+  page.on('request',request => { if (request.method() === 'POST') posts.push(new URL(request.url()).pathname); });
+  const stageState = name => page.locator('#stages [data-stage="' + name + '"]').getAttribute('data-state');
   try {
     await page.goto('http://127.0.0.1:8871/');
     await page.waitForFunction(() => typeof study !== 'undefined' && study.run && game.scene.getScene('Gameplay')?.player);
-    const summary = await (await page.request.get('http://127.0.0.1:8871/api/runs')).json();
-    for (const model of ['claude-haiku-4-5-20251001','claude-sonnet-4-6']) {
-      const row = summary.rows.find(r => r.valid && r.model === model);
-      assert.ok(row,'Missing real valid output for ' + model);
-      const run = await (await page.request.get('http://127.0.0.1:8871/api/runs/' + row.run_id)).json();
+    // Only saved valid replies made under the current game rules are offered for replay.
+    const {replays} = await (await page.request.get('http://127.0.0.1:8871/api/replays')).json();
+    assert.ok(replays.length,'No saved valid reply matches the current game rules.');
+    for (const row of replays) {
+      const model = row.model;
+      const run = (await (await page.request.get('http://127.0.0.1:8871/api/replay/' + row.id)).json()).run;
       assert.equal(run.provider,'Claude');
       assert.equal(run.response.model,model);
-      assert.equal(run.layout.platforms.length,4);
-      assert.equal(run.layout.lava.length,1);
-      await page.evaluate(run => startRun(run),run);
+      // Load it the way the demo does: through the page's replay control.
+      await page.locator('#replay').selectOption(row.id);
+      await page.locator('#replay-load').click();
+      await page.waitForFunction(id => !study.busy && study.run.id === id,row.id);
+      assert.equal(await stageState('call'),'skipped');
+      assert.equal(await stageState('check'),'done');
+      assert.equal(await stageState('build'),'done');
       await page.waitForTimeout(400);
       await page.locator('#game').click({position:{x:80,y:80}});
       const startX = await page.evaluate(() => game.scene.getScene('Gameplay').player.x);
@@ -76,12 +83,18 @@ const fs = require('node:fs');
         outcome = 'completed';
         attempts.push(outcome);
       }
-      const result = {model,run_id:run.id,loaded:true,platforms:4,lava:1,keyboard_playthrough:outcome,attempts};
+      if (attempts.length === 1) assert.equal(await stageState('play'),'done');
+      const result = {model,run_id:run.id,generated_at:run.created_at,loaded:true,platforms:run.layout.platforms.length,
+        lava:run.layout.lava.length,keyboard_playthrough:outcome,attempts};
       assert.equal(outcome,'completed','No completed route recorded for ' + model);
       results.push(result);
       console.log(JSON.stringify(result));
     }
     assert.deepEqual(errors,[]);
-    fs.writeFileSync('live-verification.json',JSON.stringify({date:'2026-11-18',new_api_calls:0,results},null,2));
+    assert.deepEqual(posts,[],'The replay check must not send any POST request.');
+    // A dated file per run keeps earlier verification records instead of overwriting them.
+    const today = new Date().toISOString().slice(0,10);
+    fs.writeFileSync('live-verification-' + today + '.json',JSON.stringify({date:today,new_api_calls:0,results},null,2));
+    console.log('Saved replies replayed through the page with no API calls. Written to live-verification-' + today + '.json');
   } finally { await browser.close(); }
 })().catch(error => {console.error(error); process.exitCode=1;});

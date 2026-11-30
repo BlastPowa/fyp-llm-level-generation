@@ -1,6 +1,6 @@
 # Reach the door
 
-A small Phaser prototype for trying Claude-generated levels.
+Prototype for the final year project *Large Language Models for Playable Level Generation and Difficulty Progression*. A written level request goes to a language model through a local Python server, the returned JSON layout is checked, and Phaser builds a level that can be played.
 
 ## Use it
 
@@ -28,7 +28,7 @@ Platform bounds are described beside each generated coordinate, with centre-posi
 
 Rising lava was introduced in level-generation-v2-rising-lava. Trick platforms use level-generation-v3-trick-platforms with another rules hash. Earlier records are preserved under their original rules. Random dodges vary per retry, so earlier fixed-layout completion comparisons should not be treated as equivalent to trick-platform attempts.
 
-Quick note shows the request and a description of the returned layout. Write any issue you saw, then use Copy note to paste it into your project document. Notes are only held in the open page; copy them before reloading. There are no saved-test panels, participant forms, timers or CSV controls in the interface.
+Quick note shows the request and a description of the returned layout. Write any issue you saw, then use Copy note to paste it into your project document. Notes are only held in the open page; copy them before reloading. The page has no participant forms, timers or export controls.
 
 ## When Generate fails
 
@@ -38,19 +38,23 @@ Provider errors include the HTTP status and a redacted provider message where av
 
 The OpenAI adapter remains available for a later model comparison using python server.py --provider openai. Each provider reads only its own key environment variable; switching providers does not transfer a key to another company. No provider selector or extra test panels have been added to the interface.
 
-The server still retains its existing generation records outside the public game folder. The simple page does not create test-session or player records. Earlier experiment files have been preserved.
+The server keeps one JSON record per generation in ../level-generation-runs/generations, outside the game folder, so records are not part of this repository. The page does not create player records.
 
 ## Verification
 
 Run the offline fixture server with python test_server.py --serve-fixture on port 8872, then node check-prototype.cjs with Playwright available. The browser check uses native Claude-shaped fixture replies, never real provider calls. It checks generation, quick notes, clipboard copying, invalid output, HTTP 429 recovery, keyboard focus, lava restarting the same layout, narrow screens and live-page loading. The live page screenshot is prototype-preview.png.
 
-The Python backend tests remain available with python test_server.py -v.
+The Python backend tests (17) run with python test_server.py -v.
 
 Run node check-rising-lava.cjs against the offline fixture server for countdown, rise, pause, surface collisions, death/reset, height cap, raised-exit clearance and a full keyboard climbing route. It makes no real provider calls.
 
 Run node check-trick-platforms.cjs against the fixture for occupied-platform protection, pre-landing movement, collision alignment, bounds and randomness across retries. Python tests also verify encrypted save, restoration by a new server instance, and forgetting a key. Credential tests use temporary folders and fake keys.
 
 The Haiku and Sonnet live responses checked on 18 November each produced four platforms and one short lava pit, under older game rules; that result is kept in live-verification.json. On 25 November one Haiku 4.5 reply (run 30414f50) passed the current rules. Run node check-live-levels.cjs with the real server on port 8871 to replay every saved valid reply made under the current rules through the page's replay control, with no POST requests. Results go to live-verification-YYYY-MM-DD.json so earlier records are kept. This checks saved examples, not all possible prompts. Opus has not been tested with a live call.
+
+## History
+
+The prototype was built from October to November 2026 without version control. It was added to this repository on 30 November 2026 in small commits, one per part. Later commits are the changes made after that, in the order they were made. On 30 November the five-stage display, saved-level replay and difficulty selector were added, and session-saving, export, summary-statistics and cost-estimate code that the page never used was removed.
 
 ## Sources
 

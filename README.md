@@ -10,7 +10,11 @@ Eligible Claude Max subscribers can claim monthly API credit in Claude Settings 
 
 Choose Haiku 4.5, Sonnet 4.6 or Opus 4.6 from the Model dropdown, type a level request and click Generate with Claude. Changing the model saves the selection and keeps the key. Each generation also submits its chosen model explicitly, so it cannot silently use an older setup selection. Actual availability depends on the Console account.
 
-Setup contains the API key and requested difficulty. Keep that difficulty consistent with your prompt. A valid response replaces the practice level. Click the game to play. Use A/D or arrows to move, Space/W/Up to jump and R or Restart level to retry the same layout.
+Difficulty sits beside Model. If the typed request names exactly one of easy, medium or hard, the Difficulty list follows it, so the request and the difficulty sent to the model agree. Setup contains the API key.
+
+Five stages under Generate match the Design slide: 1. Request (getRequest), 2. Ask model (callAPI), 3. Check (checkLevel), 4. Build (buildLevel), 5. Play (playLevel). They light up in turn during a generation. A failed call stops at stage 2 and a rejected layout stops at stage 3 in red with the reason; the current level stays. The page paces stages 3 to 5 by under half a second so they can be followed; the time shown at stage 2 is the server's recorded latency.
+
+Replay a saved level (no API call) lists saved valid replies made under the current game rules. Loading one re-runs today's checks on the saved layout without repairing it, marks stage 2 as a replay, and labels the level and the quick note as a replay with its original date. Use it as the demo fallback if a live call fails or is slow. A valid response replaces the practice level. Click the game to play. Use A/D or arrows to move, Space/W/Up to jump and R or Restart level to retry the same layout.
 
 The supported objects are static platforms, short lava pits and full-width rising floor lava. Ask for rising lava and a higher door in the prompt. The model chooses enabled, speed (2–12 px/s), delay (3–15 seconds) and maximum rise (80–240 px). It also chooses the door's vertical position; its x stays at 880.
 
@@ -24,7 +28,7 @@ Platform bounds are described beside each generated coordinate, with centre-posi
 
 Rising lava was introduced in level-generation-v2-rising-lava. Trick platforms use level-generation-v3-trick-platforms with another rules hash. Earlier records are preserved under their original rules. Random dodges vary per retry, so earlier fixed-layout completion comparisons should not be treated as equivalent to trick-platform attempts.
 
-Quick note shows the prompt and a description of the returned layout. Write any issue you saw, then use Copy note to paste it into your project document. Notes are only held in the open page; copy them before reloading. There are no saved-test panels, participant forms, timers or CSV controls in the interface.
+Quick note shows the request and a description of the returned layout. Write any issue you saw, then use Copy note to paste it into your project document. Notes are only held in the open page; copy them before reloading. There are no saved-test panels, participant forms, timers or CSV controls in the interface.
 
 ## When Generate fails
 
@@ -46,7 +50,7 @@ Run node check-rising-lava.cjs against the offline fixture server for countdown,
 
 Run node check-trick-platforms.cjs against the fixture for occupied-platform protection, pre-landing movement, collision alignment, bounds and randomness across retries. Python tests also verify encrypted save, restoration by a new server instance, and forgetting a key. Credential tests use temporary folders and fake keys.
 
-The Haiku and Sonnet live responses checked on 18 November each produced four platforms and one short lava pit. Both levels were completed using keyboard controls. Run node check-live-levels.cjs to replay those saved real outputs without making generation calls; results are written to live-verification.json. This checks those two examples, not all possible prompts. Opus has not been tested with a live call.
+The Haiku and Sonnet live responses checked on 18 November each produced four platforms and one short lava pit, under older game rules; that result is kept in live-verification.json. On 25 November one Haiku 4.5 reply (run 30414f50) passed the current rules. Run node check-live-levels.cjs with the real server on port 8871 to replay every saved valid reply made under the current rules through the page's replay control, with no POST requests. Results go to live-verification-YYYY-MM-DD.json so earlier records are kept. This checks saved examples, not all possible prompts. Opus has not been tested with a live call.
 
 ## Sources
 

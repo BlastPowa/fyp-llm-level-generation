@@ -1,69 +1,155 @@
-# Reach the door
+# Reach the Door
 
-Prototype for the final year project *Large Language Models for Playable Level Generation and Difficulty Progression*. A written level request goes to a language model through a local Python server, the returned JSON layout is checked, and Phaser builds a level that can be played.
+Final year project prototype for **Large Language Models for Playable Level Generation and Difficulty Progression**.
 
-## Use it
+## Summary
 
-Open Start-Game.cmd. In the page, open Setup, enter your Claude Console API key and save. The key and selected model are encrypted with Windows DPAPI for the current Windows account, outside the project folder, and load again after a server restart. A page reload also keeps the connection. Setup includes Forget saved key. The default model is claude-haiku-4-5-20251001. The key must belong to the Console organisation holding your API credit.
+Reach the Door is a small 2D browser platformer used to test how well AI language models design playable levels. A player types a level request, such as "a hard level with rising lava and a high door". A local server sends that request, together with the fixed game rules, to a model. The model replies with a level layout in JSON. The layout is checked, and if it passes, the game builds it so it can be played straight away.
 
-Eligible Claude Max subscribers can claim monthly API credit in Claude Settings > Billing > API credits by linking a Console organisation. Check the offer and credited balance in your own account. No API key is included in this project. The native Anthropic Messages API is called from the local Python server.
+The game stays the same for every model. Only the level layout comes from the model. This makes it possible to compare models on the same requests, objects and movement rules.
 
-Choose Haiku 4.5, Sonnet 4.6 or Opus 4.6 from the Model dropdown, type a level request and click Generate with Claude. Changing the model saves the selection and keeps the key. Each generation also submits its chosen model explicitly, so it cannot silently use an older setup selection. Actual availability depends on the Console account.
+## Research question
 
-Difficulty sits beside Model. If the typed request names exactly one of easy, medium or hard, the Difficulty list follows it, so the request and the difficulty sent to the model agree. Setup contains the API key.
+How reliably can AI models generate platformer levels that follow a request, can be completed and get harder when asked?
 
-A results table under the game records each generation or replay: time, model, result (passed checks, rejected with the reason, or API error), reply time, input and output tokens, and what the level contains. While a level is played, the table also counts lava deaths and marks when the door is reached.
+A model can include every object that was asked for and still place the door out of reach. A level can load without errors and still be far easier than requested. A valid reply is therefore not the same as a good, playable level, and each of these has to be tested on its own.
 
-Replay a saved level (no API call) lists saved valid replies whose layout still passes today's checks, including replies made under older rules. Loading one re-runs today's checks on the saved layout without repairing it, and labels the level and the quick note as a replay with its original date. Use it as the demo fallback if a live call fails or is slow. A valid response replaces the practice level. Click the game to play. Use A/D or arrows to move, Space/W/Up to jump and R or Restart level to retry the same layout.
+## Aim and objectives
 
-The supported objects are static platforms, short lava pits and full-width rising floor lava. Ask for rising lava and a higher door in the prompt. The model chooses enabled, speed (2–12 px/s) and maximum rise (80–240 px); delay is always 0. It also chooses the door's vertical position; its x stays at 880.
+**Aim:** compare how well different AI models generate playable levels that follow a request and get harder when asked, inside one 2D browser platformer with fixed objects and movement rules.
 
-Rising mode adds a safe starting ledge and a supporting exit ledge. Lava covers the full floor immediately and starts rising the moment the player first moves, with no countdown. It kills when the player's collision body touches its actual surface. Editing, leaving the window and generating pause gameplay. Restart and death reset the same layout and lava height. The validator requires the exit ledge to stay above the final lava surface. Format and position checks still do not prove that every generated level can be completed.
+**Objectives:**
 
-The initial rising-lava practice level is hand-written and labelled as practice: a staircase of five platforms up to a raised door, with lava rising at 8 px/s from the first move and no trick platforms. It demonstrates the mechanics without claiming it is an AI output.
+1. Build a browser game that loads levels from one shared format.
+2. Connect several model APIs through one server.
+3. Check every reply for format, objects and positions.
+4. Test whether each level can be completed.
+5. Compare easy, medium and hard requests.
+6. Record errors, time and cost per usable level.
 
-Ask for trick platforms, dodging platforms or rage-bait to set trick_platforms=true. The game secretly selects one or two generated platforms. When a jumping player is about to land, those platforms dodge to a nearby position, at a short delay and speed. Start and exit ledges never dodge. Occupied platforms stay still. Each selected platform dodges once per retry. Selection, destination and timing are seeded from the layout, so every retry of the same level plays the same way and the player can learn it. The collision body moves with the visible platform. Editing pauses the tweens. These reactions do not make API calls.
+## Background
 
-Platform bounds are described beside each generated coordinate, with centre-position formulas and vertical examples. Platforms can now extend up to y=110 to support a climb. The validator still rejects invalid layouts without clamping, silently repairing or replacing them. Rejected layouts, flood settings, door height and the selected model appear in Quick note.
+The project builds on recent work on language models for level generation:
 
-Rising lava was introduced in level-generation-v2-rising-lava. Trick platforms use level-generation-v3-trick-platforms with another rules hash. Earlier records are preserved under their original rules. Trick-platform attempts are not equivalent to fixed-layout completion results. In level-generation-v4-rise-on-move the countdown was removed (lava rises from the first move) and trick dodges became the same on every retry.
+- **MarioGPT** (Sudhakaran et al., 2023): 88.4% of levels could be completed, but enemies matched the prompt only 68% of the time. Completion and following the request need separate checks.
+- **Sokoban levels** (Todd et al., 2023): simple layout features were easy to control, but solution length, which is closer to difficulty, was much harder.
+- **Metavoidal** (Nasir and Togelius, 2023): 37% of rooms were usable, but only after human repairs and retraining. This project rejects broken layouts instead of repairing them.
+- **Word2World** (Nasir et al., 2024): compared GPT-4 Turbo and Claude 3 Opus directly on playable worlds.
+- **Function calling** (Gallotta et al., 2024): structured output stopped broken replies, but design requests could still be missed.
+- **PCG Benchmark** (Khalifa et al., 2025): measures quality, variety and control separately.
 
-Quick note shows the request and a description of the returned layout. Write any issue you saw, then use Copy note to paste it into your project document. Notes are only held in the open page; copy them before reloading. The page has no participant forms, timers or export controls.
+**Gap:** no study compares current API models on difficulty in a trap-based platformer.
 
-## When Generate fails
+## Gameplay
 
-The current level stays playable and an error appears next to Generate. The page does not substitute a hand-written level and claim it was generated.
+The player runs and jumps from the left of the screen to a door on the right. Touching lava restarts the level. Restarting always reloads the same layout, so a level can be learned and retried.
 
-Provider errors include the HTTP status and a redacted provider message where available. Check Claude Console credit, key permissions and limits as directed by the message. Repeated clicks will not resolve exhausted credit. Invalid or incomplete model output leaves the current level unchanged.
+Controls: A / D or arrow keys to move, Space / W / Up to jump, R to restart.
 
-The OpenAI adapter remains available for a later model comparison using python server.py --provider openai. Each provider reads only its own key environment variable; switching providers does not transfer a key to another company. No provider selector or extra test panels have been added to the interface.
+A level can contain:
 
-The server keeps one JSON record per generation in ../level-generation-runs/generations, outside the game folder, so records are not part of this repository. The page does not create player records.
+- **Platforms:** up to 8 solid platforms.
+- **Lava pits:** up to 4 short pits on the ground.
+- **Rising lava:** the whole floor is lava, and it starts rising the moment the player first moves. The player has to climb the platforms to the door before the lava catches up. The model chooses the speed (2 to 12 pixels per second) and how high it rises (80 to 240 pixels).
+- **A raised door:** the door can sit high up on a ledge, so the level becomes a climb.
+- **Trick platforms:** one or two platforms move aside just before the player lands on them. They move the same way on every retry of a level, so the player can learn them.
 
-## Verification
+The game opens on a hand-written practice level: a staircase of five platforms up to a raised door, with rising lava. It is labelled as practice and is not an AI output.
 
-Run the offline fixture server with python test_server.py --serve-fixture on port 8872, then node check-prototype.cjs with Playwright available. The browser check uses native Claude-shaped fixture replies, never real provider calls. It checks generation, quick notes, clipboard copying, invalid output, HTTP 429 recovery, keyboard focus, lava restarting the same layout, narrow screens and live-page loading. The live page screenshot is prototype-preview.png.
+## How a level is made
 
-The Python backend tests (17) run with python test_server.py -v.
+1. **Request:** the player types the level they want and picks a model and difficulty.
+2. **Ask model:** the server sends the request, the game rules and the level format to the model.
+3. **Check:** the reply is checked for format, sizes and positions. Anything broken or out of bounds is rejected and never quietly fixed. The current level stays playable.
+4. **Build:** Phaser places the platforms, lava and door.
+5. **Play:** the player tries to reach the door.
 
-Run node check-rising-lava.cjs against the offline fixture server for rising from the first move, pause, surface collisions, death/reset, height cap, raised-exit clearance and a full keyboard climbing route. It makes no real provider calls.
+A results table under the game records each attempt: model, result, reply time, input and output tokens, what the level contains, lava deaths and whether the door was reached.
 
-Run node check-trick-platforms.cjs against the fixture for occupied-platform protection, pre-landing movement, collision alignment, bounds and identical dodges across retries. Python tests also verify encrypted save, restoration by a new server instance, and forgetting a key. Credential tests use temporary folders and fake keys.
+## Study plan
 
-The Haiku and Sonnet live responses checked on 18 November each produced four platforms and one short lava pit, under older game rules; that result is kept in live-verification.json. On 25 November one Haiku 4.5 reply (run 30414f50) passed the rules of that day and still passes today's checks. Run node check-live-levels.cjs with the real server on port 8871 to replay every saved valid reply that passes today's checks through the page's replay control, with no POST requests. Results go to live-verification-YYYY-MM-DD.json so earlier records are kept. This checks saved examples, not all possible prompts. Opus has not been tested with a live call.
+- One shared test game, with the same requests, objects and movement rules for every model.
+- Each request repeated several times, keeping every reply, including failures.
+- Measures: valid replies, requested features present, completion, retries, reply time and cost per usable level.
+- Easy, medium and hard requests compared to see whether levels really get harder.
+- A small pilot first, then the main comparison.
+
+## Results so far
+
+These are single examples, not averages, and they say nothing yet about difficulty.
+
+**18 November, first rising-lava request.** The first live request was the original idea for the game: floor lava that rises, with a staircase of platforms up to a higher door. Three OpenAI calls failed with API errors (HTTP 429). A Claude Haiku reply was rejected because the game rules at the time only allowed low platforms. After the rules were changed to allow higher platforms and rising lava, Claude Sonnet 4.6 returned a valid five-platform climb in 3.9 seconds (1,866 input and 140 output tokens). The same day, Haiku and Sonnet each returned a valid easy level with four platforms and one lava pit.
+
+**25 November, current result.** Claude Haiku 4.5 was asked for an easy level with four static platforms and one short lava pit. It passed every check on the first reply in 3.8 seconds (2,034 input and 137 output tokens), and the level was completed with the keyboard.
+
+**Lesson so far:** the game rules decide what a model can return. The rising-lava request only worked once the rules allowed it.
+
+## Next steps
+
+- Run the same prompt set across the chosen models, several times each.
+- Play-test every level for completion and requested difficulty.
+- Repeat the rising-lava request on every model.
+- Run a small player test if time allows.
+
+## Running the prototype
+
+Requirements: Windows, Python 3 and a browser. No packages need installing for the game itself.
+
+1. Open `Start-Game.cmd`. It starts the local server and opens the game.
+2. Open **Setup** on the page, enter a Claude API key and save. The key is encrypted for the current Windows account and stored outside the project folder. It is never sent to the page. No key is included in this repository.
+3. Pick a model (Claude Haiku 4.5, Sonnet 4.6 or Opus 4.6), type a request and click **Generate with Claude**. Each generation is a paid API call.
+4. **Load saved level** replays a saved reply with no API call. Saved replies are checked again with today's rules and are never repaired.
+
+An OpenAI adapter is kept for the model comparison: `python server.py --provider openai`.
+
+The server saves one JSON record per generation in `../level-generation-runs/generations`, outside this repository.
+
+## Testing
+
+Backend tests (17), using fixture replies and temporary folders:
+
+```
+python test_server.py -v
+```
+
+Browser checks use Playwright against an offline fixture server, so they never call a real model:
+
+```
+python test_server.py --serve-fixture
+node check-prototype.cjs
+node check-rising-lava.cjs
+node check-trick-platforms.cjs
+```
+
+`check-prototype` covers generation, the results table, API errors, rejected replies, replay and narrow screens. `check-rising-lava` covers the rise, death and reset, and a full keyboard climb to the door. `check-trick-platforms` checks that platforms move before landing, stay in bounds and repeat the same way on every retry.
+
+`node check-live-levels.cjs` replays the saved real replies through the page with the real server running, makes no API calls, and writes the result to `live-verification-YYYY-MM-DD.json`.
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `index.html`, `style.css` | Page layout, request form and results table |
+| `game.js` | Phaser game scene: movement, lava, rising lava, trick platforms and door |
+| `server.py` | Local server: model calls, checks and saved records |
+| `level_testing.py` | Game rules, level format and layout validator |
+| `providers.py` | Claude and OpenAI request adapters |
+| `key_store.py` | Encrypted API key storage (Windows DPAPI) |
+| `test_server.py` | Backend tests and the offline fixture server |
+| `check-*.cjs` | Browser checks |
+| `start_game.py`, `Start-Game.cmd` | Launcher |
 
 ## History
 
-The prototype was built from October to November 2026 without version control. It was added to this repository on 30 November 2026 in small commits, one per part. Later commits are the changes made after that, in the order they were made. On 30 November a five-stage display, saved-level replay and difficulty selector were added, and session-saving, export, summary-statistics and cost-estimate code that the page never used was removed. On 1 December the five-stage display was replaced with a plain results table under the game, rising lava was changed to start from the first move, and trick dodges were made the same on every retry.
+The prototype was built in October and November 2026 before it was put in git, so it was added to this repository one part at a time on 30 November 2026. Later commits are the changes made after that, in order.
 
-## Sources
+## References
 
-- [Phaser tutorial](https://docs.phaser.io/phaser/getting-started/making-your-first-phaser-game)
-- [OpenAI Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create)
-- [Structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
-- [OpenAI error codes](https://developers.openai.com/api/docs/guides/error-codes)
-- [Claude Messages API](https://platform.claude.com/docs/en/api/messages/create)
-- [Claude structured outputs](https://platform.claude.com/docs/en/build-with-claude/structured-outputs)
-- [Claude API credits benefit](https://support.claude.com/en/articles/17154008-monthly-api-credits-for-max-ultra-and-team-plans)
+- Gallotta, R., Liapis, A. and Yannakakis, G.N. (2024) Consistent game content creation via function calling for large language models. IEEE CoG. https://doi.org/10.1109/CoG60054.2024.10645599
+- Khalifa, A. et al. (2025) The procedural content generation benchmark. FDG 2025. https://doi.org/10.1145/3723498.3723794
+- Nasir, M.U. and Togelius, J. (2023) Practical PCG through large language models. IEEE CoG. https://doi.org/10.1109/CoG57401.2023.10333197
+- Nasir, M.U., James, S. and Togelius, J. (2024) Word2World: Generating stories and worlds through large language models. arXiv:2405.06686.
+- Sudhakaran, S. et al. (2023) MarioGPT: Open-ended text2level generation through large language models. NeurIPS 36, pp. 54213–54227.
+- Todd, G. et al. (2023) Level generation through large language models. https://doi.org/10.1145/3582437.3587211
 
-Phaser 3.90.0 is vendored with its MIT licence header.
+Phaser 3.90.0 is included in `vendor/` with its MIT licence header.

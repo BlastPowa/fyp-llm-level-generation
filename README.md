@@ -12,9 +12,9 @@ Choose Haiku 4.5, Sonnet 4.6 or Opus 4.6 from the Model dropdown, type a level r
 
 Difficulty sits beside Model. If the typed request names exactly one of easy, medium or hard, the Difficulty list follows it, so the request and the difficulty sent to the model agree. Setup contains the API key.
 
-Five stages under Generate match the Design slide: 1. Request (getRequest), 2. Ask model (callAPI), 3. Check (checkLevel), 4. Build (buildLevel), 5. Play (playLevel). They light up in turn during a generation. A failed call stops at stage 2 and a rejected layout stops at stage 3 in red with the reason; the current level stays. The page paces stages 3 to 5 by under half a second so they can be followed; the time shown at stage 2 is the server's recorded latency.
+A results table under the game records each generation or replay: time, model, result (passed checks, rejected with the reason, or API error), reply time, input and output tokens, and what the level contains. While a level is played, the table also counts lava deaths and marks when the door is reached.
 
-Replay a saved level (no API call) lists saved valid replies made under the current game rules. Loading one re-runs today's checks on the saved layout without repairing it, marks stage 2 as a replay, and labels the level and the quick note as a replay with its original date. Use it as the demo fallback if a live call fails or is slow. A valid response replaces the practice level. Click the game to play. Use A/D or arrows to move, Space/W/Up to jump and R or Restart level to retry the same layout.
+Replay a saved level (no API call) lists saved valid replies made under the current game rules. Loading one re-runs today's checks on the saved layout without repairing it, and labels the level and the quick note as a replay with its original date. Use it as the demo fallback if a live call fails or is slow. A valid response replaces the practice level. Click the game to play. Use A/D or arrows to move, Space/W/Up to jump and R or Restart level to retry the same layout.
 
 The supported objects are static platforms, short lava pits and full-width rising floor lava. Ask for rising lava and a higher door in the prompt. The model chooses enabled, speed (2–12 px/s), delay (3–15 seconds) and maximum rise (80–240 px). It also chooses the door's vertical position; its x stays at 880.
 
@@ -54,7 +54,7 @@ The Haiku and Sonnet live responses checked on 18 November each produced four pl
 
 ## History
 
-The prototype was built from October to November 2026 without version control. It was added to this repository on 30 November 2026 in small commits, one per part. Later commits are the changes made after that, in the order they were made. On 30 November the five-stage display, saved-level replay and difficulty selector were added, and session-saving, export, summary-statistics and cost-estimate code that the page never used was removed.
+The prototype was built from October to November 2026 without version control. It was added to this repository on 30 November 2026 in small commits, one per part. Later commits are the changes made after that, in the order they were made. On 30 November a five-stage display, saved-level replay and difficulty selector were added, and session-saving, export, summary-statistics and cost-estimate code that the page never used was removed. On 1 December the five-stage display was replaced with a plain results table under the game.
 
 ## Sources
 

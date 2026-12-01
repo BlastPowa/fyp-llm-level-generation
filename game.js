@@ -1,5 +1,5 @@
 /* Small level prototype. Restarts always reuse the current layout. */
-const study = {run:null, config:null, busy:false, trackPlay:false};
+const study = {run:null, config:null, busy:false, row:null};
 const el = id => document.getElementById(id);
 const tell = (text,error=false) => {
   el('status').textContent = text;
@@ -19,17 +19,6 @@ function apiIssue(error) {
   if (/timeout|timed out|abort/i.test(message)) return 'No level returned before the connection timed out. The current level is unchanged.';
   return 'No level generated: ' + message + ' The current level is unchanged.';
 }
-// The five stages shown beside Generate match the Design slide: Request, Ask model, Check, Build, Play.
-const STAGES = ['request','call','check','build','play'];
-const STAGE_PACE_MS = 450;  // Display pacing only. Reported times are the server's real latency.
-const wait = ms => new Promise(resolve => setTimeout(resolve,ms));
-function stage(name,state,note='') {
-  const item = document.querySelector('#stages [data-stage="' + name + '"]');
-  if (!item) return;
-  if (state) item.dataset.state = state; else delete item.dataset.state;
-  item.querySelector('.stage-note').textContent = note;
-}
-function resetStages() { for (const name of STAGES) stage(name,''); }
 function modelLabel(id) {
   return (study.config?.models || []).find(model => model.id === id)?.label || id;
 }
@@ -42,14 +31,24 @@ function countText(layout) {
   return count(layout.platforms.length,'platform') + ', ' + count(layout.lava.length,'lava pit') +
     (layout.rising_lava?.enabled ? ', rising lava' : '') + (layout.trick_platforms ? ', trick platforms' : '');
 }
-async function showBuild(run) {
-  stage('check','done','Passed all checks');
-  await wait(STAGE_PACE_MS);
-  stage('build','active','Placing platforms, lava and door…');
-  startRun(run);
-  stage('build','done',countText(run.layout));
-  study.trackPlay = true;
-  stage('play','active','Click the game, then reach the door');
+// Each generation or replay adds one row to the results table under the game.
+// Lava deaths and the door column keep updating while that level is played.
+function logRun(run,result) {
+  const usage = run.usage || {};
+  const loaded = run.status === 'valid';
+  const row = el('results').tBodies[0].insertRow(0);
+  for (const text of [
+    new Date().toLocaleTimeString('en-IE',{hour:'2-digit',minute:'2-digit'}),
+    modelLabel(run.returned_model || run.requested_model),
+    result,
+    run.latency_ms != null ? (run.latency_ms/1000).toFixed(1) + ' s' : '–',
+    usage.input_tokens != null ? usage.input_tokens + ' / ' + usage.output_tokens : '–',
+    loaded ? countText(run.layout) : '–',
+    loaded ? '0' : '–',
+    loaded ? 'Not yet' : '–'
+  ]) row.insertCell().textContent = text;
+  el('results-empty')?.remove();
+  study.row = loaded ? row : null;
 }
 async function loadReplays() {
   const {replays} = await api('/api/replays');
@@ -298,6 +297,7 @@ class Gameplay extends Phaser.Scene {
     if (outcome === 'death') {
       this.message.setText('Lava — try again').setVisible(true);
       el('play-status').textContent = 'You touched the lava. Restarting the same level.';
+      if (study.row) study.row.cells[6].textContent = String(Number(study.row.cells[6].textContent) + 1);
       this.time.delayedCall(550,() => {
         // A delayed death must never restart a scene during a pending generation.
         if (!study.busy) this.restartLevel();
@@ -305,7 +305,7 @@ class Gameplay extends Phaser.Scene {
       });
     } else {
       this.message.setText('Door reached!').setVisible(true);
-      if (study.trackPlay) stage('play','done','Door reached');
+      if (study.row) study.row.cells[7].textContent = 'Reached';
       el('play-status').textContent = 'Door reached! Restart to try the same level again.';
     }
   }
@@ -320,13 +320,7 @@ class Gameplay extends Phaser.Scene {
     const right = this.keys.D.isDown || this.keys.RIGHT.isDown;
     const jump = Phaser.Input.Keyboard.JustDown(this.keys.SPACE) ||
       Phaser.Input.Keyboard.JustDown(this.keys.W) || Phaser.Input.Keyboard.JustDown(this.keys.UP);
-    if (left !== right || jump) {
-      this.floodStarted = true;
-      if (study.trackPlay && !this.playNoted) {
-        this.playNoted = true;
-        stage('play','active','Playing…');
-      }
-    }
+    if (left !== right || jump) this.floodStarted = true;
     this.player.setVelocityX(left === right ? 0 : (left ? -1 : 1)*study.config.rules.player.speed);
     if (left !== right) this.player.setFlipX(left);
     if (jump && this.player.body.blocked.down) this.player.setVelocityY(study.config.rules.player.jump_velocity);
@@ -349,31 +343,17 @@ el('generation-form').addEventListener('submit',async event => {
   const limitations = unsupportedChanges(prompt);
   setBusy(true);
   scene()?.pausePlay();
-  resetStages();
-  study.trackPlay = false;
-  stage('request','done',modelLabel(model) + ', ' + el('preset').value);
-  stage('call','active','Waiting for ' + study.config.provider_name + '…');
-  const started = performance.now();
-  const ticker = setInterval(() => stage('call','active','Waiting for ' + study.config.provider_name + '… ' +
-    ((performance.now()-started)/1000).toFixed(1) + ' s'),100);
   el('note-prompt').textContent = prompt;
   el('note-result').textContent = 'Waiting for ' + study.config.provider_name + '…';
   el('note-status').textContent = '';
   tell('Generating a level with ' + el('model').selectedOptions[0].textContent + '… ' + limitations);
   try {
     const run = await api('/api/generate',{prompt,difficulty:el('preset').value,model});
-    clearInterval(ticker);
     const modelNote = 'Model: ' + run.requested_model + '\n';
-    if (run.status === 'api_error') stage('call','failed','No level returned');
-    else {
-      stage('call','done','Reply in ' + ((run.latency_ms ?? 0)/1000).toFixed(1) + ' s');
-      await wait(STAGE_PACE_MS);
-    }
-    if (run.status === 'invalid_output') {
-      stage('check','failed','Rejected: ' + (run.validation_errors || []).join(' '));
-    }
+    if (run.status === 'valid') startRun(run);
+    logRun(run,run.status === 'valid' ? 'Passed checks'
+      : run.status === 'api_error' ? 'API error' : 'Rejected: ' + (run.validation_errors || []).join(' '));
     if (run.status === 'valid') {
-      await showBuild(run);
       loadReplays().catch(() => {});
       el('note-result').textContent = modelNote + describeLayout(run.layout) + (limitations ? '\n' + limitations : '');
       tell('Level generated. Click the game to play. ' + limitations);
@@ -388,8 +368,7 @@ el('generation-form').addEventListener('submit',async event => {
         (limitations ? '\n' + limitations : '');
     }
   } catch (error) {
-    clearInterval(ticker);
-    stage('call','failed','No level returned');
+    logRun({requested_model:model,status:'api_error'},'No reply');
     const message = apiIssue(error);
     tell(message,true);
     el('note-result').textContent = message;
@@ -404,21 +383,17 @@ el('replay-load').addEventListener('click',async () => {
   if (study.busy || !el('replay').value) return;
   setBusy(true);
   scene()?.pausePlay();
-  resetStages();
-  study.trackPlay = false;
   try {
     const {run,check_errors} = await api('/api/replay/' + encodeURIComponent(el('replay').value));
     const when = savedDate(run.created_at);
-    stage('request','done','Saved request from ' + when + ' (' + run.difficulty + ')');
-    stage('call','skipped','Replay: saved ' + modelLabel(run.returned_model || run.requested_model) + ' reply, no new API call');
-    await wait(STAGE_PACE_MS);
     el('note-prompt').textContent = run.prompt;
     if (check_errors.length) {
-      stage('check','failed','Rejected: ' + check_errors.join(' '));
+      logRun({...run,status:'invalid_output'},'Saved reply rejected: ' + check_errors.join(' '));
       tell('The saved level no longer passes the checks. The current level is unchanged.',true);
       return;
     }
-    await showBuild(run);
+    startRun(run);
+    logRun(run,'Saved reply from ' + when + ' (no API call)');
     el('play-status').textContent = 'Replay of a saved level: ' + run.layout.title + '. Try reaching the door.';
     el('note-result').textContent = 'Replay of a saved reply from ' + when + '. No new API call.\nModel: ' +
       (run.returned_model || run.requested_model) + '\n' + describeLayout(run.layout);

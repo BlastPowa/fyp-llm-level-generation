@@ -25,7 +25,8 @@ function buildPrompt(c=choices()) {
   const parts = [];
   if (c.platforms !== null) parts.push(plural(c.platforms,'platform'));
   if (c.lava !== null) parts.push(c.lava === 0 ? 'no lava pits' : plural(c.lava,'lava pit'));
-  return 'Create a ' + el('preset').value + ' level' + (parts.length ? ' with ' + parts.join(' and ') : '') + '.' +
+  const difficulty = el('preset').value;
+  return 'Create ' + (difficulty === 'easy' ? 'an ' : 'a ') + difficulty + ' level' + (parts.length ? ' with ' + parts.join(' and ') : '') + '.' +
     (c.rising_lava ? ' Add full-floor rising lava that starts when the player moves.' : ' No rising lava.') +
     (c.trick_platforms ? ' Add trick platforms that dodge before landing.' : ' No trick platforms.') +
     (c.door === 'high' ? ' Put the door high up on a ledge.' : ' Keep the door at its normal height.') +

@@ -12,12 +12,47 @@
   <div class="layout">
     <section aria-label="Game">
       <div id="game" tabindex="0" aria-label="Platform game. Avoid lava and reach the door."></div>
-      <div class="controls"><button id="restart" type="button" disabled>Restart level</button><span class="keys">A / D or arrows to move · Space / W / Up to jump · R to restart</span></div>
+      <div class="controls"><button id="restart" type="button" disabled>Restart level</button><button id="rate-now" type="button" hidden>Rate this level</button><span class="keys">A / D or arrows to move · Space / W / Up to jump · R to restart</span></div>
       <p id="play-status" role="status">Loading the practice level…</p>
+      <section id="review-box" class="human-box" hidden aria-label="Review the returned level">
+        <h2>Review the level before playing</h2>
+        <p id="review-summary"></p>
+        <div class="button-row"><button id="accept" type="button">Accept and play</button><button id="reject" type="button">Reject</button></div>
+        <div id="reject-box" hidden>
+          <label for="reject-reason">Why reject it?</label>
+          <select id="reject-reason">
+            <option value="door_unreachable">The door looks unreachable</option>
+            <option value="too_easy">Too easy for what I asked</option>
+            <option value="too_hard">Too hard for what I asked</option>
+            <option value="missing_requested">Something I asked for is missing</option>
+            <option value="other">Other</option>
+          </select>
+          <label for="reject-comment">Comment (optional)</label>
+          <input id="reject-comment" maxlength="300" autocomplete="off">
+          <button id="reject-confirm" type="button">Reject this level</button>
+        </div>
+        <button id="regenerate" type="button" hidden>Generate again with my feedback</button>
+      </section>
+      <section id="rating-box" class="human-box" hidden aria-label="Rate the level">
+        <h2>Rate this level</h2>
+        <fieldset><legend>How hard was it? (1 = very easy, 5 = very hard)</legend>
+          <label><input type="radio" name="rate-difficulty" value="1"> 1</label><label><input type="radio" name="rate-difficulty" value="2"> 2</label><label><input type="radio" name="rate-difficulty" value="3"> 3</label><label><input type="radio" name="rate-difficulty" value="4"> 4</label><label><input type="radio" name="rate-difficulty" value="5"> 5</label>
+        </fieldset>
+        <fieldset><legend>Did it match your request?</legend>
+          <label><input type="radio" name="rate-matched" value="yes"> Yes</label><label><input type="radio" name="rate-matched" value="partly"> Partly</label><label><input type="radio" name="rate-matched" value="no"> No</label>
+        </fieldset>
+        <fieldset><legend>Was it fair?</legend>
+          <label><input type="radio" name="rate-fair" value="yes"> Yes</label><label><input type="radio" name="rate-fair" value="no"> No</label>
+        </fieldset>
+        <label for="rating-comment">Comment (optional)</label>
+        <input id="rating-comment" maxlength="300" autocomplete="off">
+        <button id="rating-save" type="button">Save rating</button>
+        <p id="rating-status" role="status"></p>
+      </section>
       <h2 class="results-title">Results</h2>
       <div class="results-wrap"><table id="results">
-        <thead><tr><th>Time</th><th>Model</th><th>Result</th><th>Reply time</th><th>Tokens in / out</th><th>Level</th><th>Lava deaths</th><th>Door</th></tr></thead>
-        <tbody><tr id="results-empty"><td colspan="8">No levels generated yet.</td></tr></tbody>
+        <thead><tr><th>Time</th><th>Model</th><th>Result</th><th>Reply</th><th>Level</th><th>Your review</th><th>Lava deaths</th><th>Door</th><th>Your rating</th></tr></thead>
+        <tbody><tr id="results-empty"><td colspan="9">No levels generated yet.</td></tr></tbody>
       </table></div>
     </section>
     <aside>
@@ -31,8 +66,20 @@
         </select>
         <label for="preset">Difficulty</label>
         <select id="preset"><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select>
-        <label for="request">Level request</label>
-        <textarea id="request" rows="5" minlength="5" maxlength="1500" required placeholder="Make the floor lava that slowly rises, with platforms leading up to a higher door."></textarea>
+        <div class="pair">
+          <div><label for="platforms">Platforms</label>
+            <select id="platforms"><option value="">Model chooses</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></div>
+          <div><label for="lava-count">Lava pits</label>
+            <select id="lava-count"><option value="">Model chooses</option><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option></select></div>
+        </div>
+        <label for="door">Door</label>
+        <select id="door"><option value="normal">Normal height</option><option value="high">High up on a ledge</option></select>
+        <label class="check"><input type="checkbox" id="rising"> Rising lava</label>
+        <label class="check"><input type="checkbox" id="tricks"> Trick platforms</label>
+        <label for="request">Extra notes (optional)</label>
+        <textarea id="request" rows="3" maxlength="600" placeholder="e.g. make the last jump the hardest"></textarea>
+        <p class="preview-label">Request that will be sent</p>
+        <p id="request-preview"></p>
         <button id="generate" type="submit" disabled>Generate with Claude</button>
       </form>
       <p id="status" role="status" aria-live="polite">Checking the connection…</p>

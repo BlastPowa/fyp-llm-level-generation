@@ -1,5 +1,5 @@
 /* Small level prototype. Restarts always reuse the current layout. */
-const study = {run:null, config:null, busy:false, row:null};
+const study = {run:null, config:null, busy:false, row:null, reviewing:false, pending:null, feedback:''};
 const el = id => document.getElementById(id);
 const tell = (text,error=false) => {
   el('status').textContent = text;
@@ -14,6 +14,45 @@ async function api(path,body) {
   if (!response.ok) throw new Error(result.error || 'The local server could not complete the request.');
   return result;
 }
+const plural = (n,word) => n + ' ' + word + (n === 1 ? '' : 's');
+// The request sent to the model is built from the user's choices, so the user can see exactly what goes in.
+function choices() {
+  const number = id => el(id).value === '' ? null : Number(el(id).value);
+  return {platforms:number('platforms'), lava:number('lava-count'), rising_lava:el('rising').checked,
+    trick_platforms:el('tricks').checked, door:el('door').value, notes:el('request').value.trim()};
+}
+function buildPrompt(c=choices()) {
+  const parts = [];
+  if (c.platforms !== null) parts.push(plural(c.platforms,'platform'));
+  if (c.lava !== null) parts.push(c.lava === 0 ? 'no lava pits' : plural(c.lava,'lava pit'));
+  return 'Create a ' + el('preset').value + ' level' + (parts.length ? ' with ' + parts.join(' and ') : '') + '.' +
+    (c.rising_lava ? ' Add full-floor rising lava that starts when the player moves.' : ' No rising lava.') +
+    (c.trick_platforms ? ' Add trick platforms that dodge before landing.' : ' No trick platforms.') +
+    (c.door === 'high' ? ' Put the door high up on a ledge.' : ' Keep the door at its normal height.') +
+    (c.notes ? ' Extra notes: ' + c.notes : '');
+}
+function syncForm() {
+  // Rising lava needs a raised door, otherwise the lava would cover it.
+  if (el('rising').checked) el('door').value = 'high';
+  el('door').disabled = el('rising').checked || study.busy;
+  el('request-preview').textContent = buildPrompt();
+}
+function asked(c) {
+  return [c.platforms === null ? 'any platforms' : plural(c.platforms,'platform'),
+    c.lava === null ? 'any lava pits' : plural(c.lava,'lava pit'),
+    c.rising_lava ? 'rising lava' : 'no rising lava', c.trick_platforms ? 'trick platforms' : 'no trick platforms',
+    c.door === 'high' ? 'high door' : 'normal door'].join(', ');
+}
+function returned(layout) {
+  return [plural(layout.platforms.length,'platform'), plural(layout.lava.length,'lava pit'),
+    layout.rising_lava?.enabled ? 'rising lava' : 'no rising lava', layout.trick_platforms ? 'trick platforms' : 'no trick platforms',
+    layout.exit_y < 412 ? 'high door' : 'normal door'].join(', ');
+}
+function sendFeedback(body) {
+  return api('/api/feedback',{run_id:study.run.id,...body});
+}
+const REASONS = {door_unreachable:'door unreachable', too_easy:'too easy', too_hard:'too hard',
+  missing_requested:'something asked for is missing', other:'other'};
 function apiIssue(error) {
   const message = error?.message || String(error);
   if (/timeout|timed out|abort/i.test(message)) return 'No level returned before the connection timed out. The current level is unchanged.';
@@ -41,11 +80,13 @@ function logRun(run,result) {
     new Date().toLocaleTimeString('en-IE',{hour:'2-digit',minute:'2-digit'}),
     modelLabel(run.returned_model || run.requested_model),
     result,
-    run.latency_ms != null ? (run.latency_ms/1000).toFixed(1) + ' s' : '–',
-    usage.input_tokens != null ? usage.input_tokens + ' / ' + usage.output_tokens : '–',
+    (run.latency_ms != null ? (run.latency_ms/1000).toFixed(1) + ' s' : '–') +
+      (usage.input_tokens != null ? ', ' + usage.input_tokens + ' in / ' + usage.output_tokens + ' out' : ''),
     loaded ? countText(run.layout) : '–',
+    '–',
     loaded ? '0' : '–',
-    loaded ? 'Not yet' : '–'
+    loaded ? 'Not yet' : '–',
+    '–'
   ]) row.insertCell().textContent = text;
   el('results-empty')?.remove();
   study.row = loaded ? row : null;
@@ -60,12 +101,16 @@ async function loadReplays() {
 }
 function setBusy(busy) {
   study.busy = busy;
-  for (const id of ['restart','connect','forget-key','request','preset','api-key','model','replay','replay-load']) el(id).disabled = busy;
-  el('generate').disabled = busy || !study.config?.configured;
+  for (const id of ['restart','connect','forget-key','request','preset','api-key','model','replay','replay-load',
+    'platforms','lava-count','rising','tricks','accept','reject','reject-confirm','regenerate','rating-save','rate-now']) el(id).disabled = busy;
+  el('door').disabled = busy || el('rising').checked;
+  el('generate').disabled = busy || !study.config?.configured || study.reviewing;
   el('generate').textContent = busy ? 'Generating…' : 'Generate with ' + (study.config?.provider === 'openai' ? 'GPT' : 'Claude');
 }
 function startRun(run) {
   study.run = run;
+  el('rating-box').hidden = true;
+  el('rate-now').hidden = run.id === 'baseline';
   if (game.scene.isActive('Gameplay')) scene().scene.restart();
   else game.scene.start('Gameplay');
   el('play-status').textContent = run.id === 'baseline'
@@ -308,7 +353,8 @@ class Gameplay extends Phaser.Scene {
     } else {
       this.message.setText('Door reached!').setVisible(true);
       if (study.row) study.row.cells[7].textContent = 'Reached';
-      el('play-status').textContent = 'Door reached! Restart to try the same level again.';
+      el('play-status').textContent = 'Door reached! Rate the level below, or restart to try it again.';
+      if (study.run.id !== 'baseline') showRating();
     }
   }
   restartLevel() {
@@ -317,7 +363,7 @@ class Gameplay extends Phaser.Scene {
     el('play-status').textContent = 'Same level — try again.';
   }
   update(time,delta) {
-    if (!this.player || this.ended || this.paused || study.busy) return;
+    if (!this.player || this.ended || this.paused || study.busy || study.reviewing) return;
     const left = this.keys.A.isDown || this.keys.LEFT.isDown;
     const right = this.keys.D.isDown || this.keys.RIGHT.isDown;
     const jump = Phaser.Input.Keyboard.JustDown(this.keys.SPACE) ||
@@ -337,11 +383,17 @@ const game = new Phaser.Game({
 });
 function scene() { return game.scene.getScene('Gameplay'); }
 
-el('generation-form').addEventListener('submit',async event => {
+el('generation-form').addEventListener('submit',event => {
   event.preventDefault();
-  if (study.busy || !study.config?.configured) return;
-  const prompt = el('request').value.trim();
+  generateLevel();
+});
+async function generateLevel(feedback='') {
+  if (study.busy || study.reviewing || !study.config?.configured) return;
+  const picked = choices();
+  const prompt = buildPrompt(picked) + (feedback ? ' Feedback on the last attempt: ' + feedback : '');
   const model = el('model').value;
+  el('review-box').hidden = true;
+  el('regenerate').hidden = true;
   const limitations = unsupportedChanges(prompt);
   setBusy(true);
   scene()?.pausePlay();
@@ -350,15 +402,19 @@ el('generation-form').addEventListener('submit',async event => {
   el('note-status').textContent = '';
   tell('Generating a level with ' + el('model').selectedOptions[0].textContent + '… ' + limitations);
   try {
-    const run = await api('/api/generate',{prompt,difficulty:el('preset').value,model});
+    const run = await api('/api/generate',{prompt,difficulty:el('preset').value,model,choices:picked});
     const modelNote = 'Model: ' + run.requested_model + '\n';
-    if (run.status === 'valid') startRun(run);
+    if (run.status === 'valid') {
+      study.pending = {previous:study.run, previousRow:study.row, choices:picked};
+      startRun(run);
+    }
     logRun(run,run.status === 'valid' ? 'Passed checks'
       : run.status === 'api_error' ? 'API error' : 'Rejected: ' + (run.validation_errors || []).join(' '));
     if (run.status === 'valid') {
       loadReplays().catch(() => {});
       el('note-result').textContent = modelNote + describeLayout(run.layout) + (limitations ? '\n' + limitations : '');
-      tell('Level generated. Click the game to play. ' + limitations);
+      startReview(run,picked);
+      tell('Level generated. Check it below, then accept or reject it. ' + limitations);
     } else {
       const message = run.status === 'api_error'
         ? apiIssue(run.error || 'The API did not return a level.')
@@ -378,11 +434,96 @@ el('generation-form').addEventListener('submit',async event => {
     setBusy(false);
     if (scene()?.restartAfterGeneration) scene().restartLevel();
     else scene()?.resumePlay();
+    syncForm();
+  }
+}
+// Step 2: the user reviews each returned level before it can be played.
+function startReview(run,picked) {
+  study.reviewing = true;
+  study.row.cells[5].textContent = 'Waiting';
+  el('review-summary').textContent = 'You asked for: ' + asked(picked) + '. The model returned: “' + run.layout.title + '”, ' +
+    returned(run.layout) + '. The level is shown in the game but cannot be played until you accept it.';
+  el('reject-box').hidden = true;
+  el('accept').parentElement.hidden = false;
+  el('regenerate').hidden = true;
+  el('review-box').hidden = false;
+  el('rate-now').hidden = true;
+  el('generate').disabled = true;
+  el('play-status').textContent = 'Review the level below before playing it.';
+}
+function endReview() {
+  study.reviewing = false;
+  el('review-box').hidden = true;
+  el('generate').disabled = study.busy || !study.config?.configured;
+}
+el('accept').addEventListener('click',async () => {
+  if (!study.reviewing) return;
+  study.row.cells[5].textContent = 'Accepted';
+  endReview();
+  el('rate-now').hidden = false;
+  el('play-status').textContent = study.run.layout.title + ' — accepted. Click the game, then try reaching the door.';
+  try { await sendFeedback({kind:'review',decision:'accepted'}); }
+  catch (error) { tell('Accepted, but the review could not be saved: ' + error.message,true); }
+});
+el('reject').addEventListener('click',() => { el('reject-box').hidden = false; el('reject-reason').focus(); });
+el('reject-confirm').addEventListener('click',async () => {
+  if (!study.reviewing) return;
+  const reason = el('reject-reason').value, comment = el('reject-comment').value.trim();
+  study.row.cells[5].textContent = 'Rejected: ' + REASONS[reason];
+  try { await sendFeedback({kind:'review',decision:'rejected',reason,comment}); }
+  catch (error) { tell('Rejected, but the review could not be saved: ' + error.message,true); }
+  const {previous,previousRow} = study.pending;
+  endReview();
+  startRun(previous);
+  study.row = previousRow;
+  study.feedback = 'it was rejected as ' + REASONS[reason] + (comment ? ' (' + comment + ')' : '') + '.';
+  el('review-box').hidden = false;
+  el('accept').parentElement.hidden = true;
+  el('reject-box').hidden = true;
+  el('review-summary').textContent = 'Level rejected (' + REASONS[reason] + '). The previous level is back. ' +
+    'You can generate again with your feedback added to the request.';
+  el('regenerate').hidden = false;
+  el('reject-comment').value = '';
+  tell('Level rejected. The previous level is back.');
+});
+el('regenerate').addEventListener('click',() => generateLevel(study.feedback));
+// Step 3: the user rates a level after playing it, or when they give up.
+function showRating() {
+  for (const input of el('rating-box').querySelectorAll('input')) {
+    if (input.type === 'radio') input.checked = false; else input.value = '';
+  }
+  el('rating-status').textContent = '';
+  el('rating-box').hidden = false;
+}
+el('rate-now').addEventListener('click',() => { if (!study.reviewing && study.run.id !== 'baseline') showRating(); });
+el('rating-save').addEventListener('click',async () => {
+  const picked = name => el('rating-box').querySelector('input[name="' + name + '"]:checked')?.value;
+  const difficulty = picked('rate-difficulty'), matched = picked('rate-matched'), fair = picked('rate-fair');
+  if (!difficulty || !matched || !fair) {
+    el('rating-status').textContent = 'Answer all three questions first.';
+    return;
+  }
+  const row = study.row;
+  const body = {kind:'rating',difficulty:Number(difficulty),matched,fair,
+    completed:row?.cells[7].textContent === 'Reached', deaths:Number(row?.cells[6].textContent) || 0,
+    comment:el('rating-comment').value.trim()};
+  try {
+    await sendFeedback(body);
+    if (row) row.cells[8].textContent = difficulty + '/5, matched: ' + matched + ', fair: ' + fair;
+    el('rating-box').hidden = true;
+    tell('Rating saved. Thank you.');
+  } catch (error) {
+    el('rating-status').textContent = 'The rating could not be saved: ' + error.message;
   }
 });
+for (const id of ['preset','platforms','lava-count','door','rising','tricks','request']) {
+  el(id).addEventListener(id === 'request' ? 'input' : 'change',syncForm);
+}
+syncForm();
 el('restart').addEventListener('click',() => scene()?.restartLevel());
 el('replay-load').addEventListener('click',async () => {
-  if (study.busy || !el('replay').value) return;
+  if (study.busy || study.reviewing || !el('replay').value) return;
+  el('review-box').hidden = true;
   setBusy(true);
   scene()?.pausePlay();
   try {
@@ -407,11 +548,6 @@ el('replay-load').addEventListener('click',async () => {
     if (scene()?.restartAfterGeneration) scene().restartLevel();
     else scene()?.resumePlay();
   }
-});
-el('request').addEventListener('input',() => {
-  // Keep the difficulty sent to the model in line with the typed request when it names exactly one level.
-  const named = new Set((el('request').value.match(/\b(easy|medium|hard)\b/gi) || []).map(word => word.toLowerCase()));
-  if (named.size === 1) el('preset').value = [...named][0];
 });
 async function saveSetup(key, changingModel=false) {
   if (study.busy) return;

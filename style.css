@@ -37,6 +37,18 @@ summary { cursor:pointer; font-size:14px; }
 .note p { margin:0; font-size:14px; white-space:pre-line; overflow-wrap:anywhere; }
 #note-status { font-size:12px; margin-left:12px; }
 .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+.pair { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.check { display:flex; align-items:center; gap:8px; margin-top:8px; font-weight:normal; }
+.check input { width:auto; margin:0; }
+.preview-label { margin:12px 0 4px; font-size:12px; font-weight:bold; }
+#request-preview { margin:0 0 10px; padding:8px; font-size:12px; background:#eef2ea; border-left:3px solid #2f6f73; overflow-wrap:anywhere; }
+.human-box { margin-top:14px; padding:12px 14px; background:#f9faf3; border:1px solid #cad7ca; border-radius:8px; }
+.human-box h2 { font-size:15px; margin:0 0 6px; }
+.human-box fieldset { border:0; padding:0; margin:8px 0; }
+.human-box legend { font-size:13px; font-weight:bold; margin-bottom:4px; }
+.human-box fieldset label { margin-right:14px; font-weight:normal; }
+.button-row { display:flex; gap:10px; flex-wrap:wrap; }
+#rate-now { margin-left:0; }
 .results-title { font-size:15px; margin:18px 0 6px; }
 .results-wrap { overflow-x:auto; }
 #results { width:100%; border-collapse:collapse; font-size:12px; }

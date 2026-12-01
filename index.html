@@ -4,111 +4,317 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Reach the door</title>
   <link rel="stylesheet" href="style.css">
-  <script defer src="vendor/phaser.min.js"></script><script defer src="game.js"></script>
+  <script defer src="vendor/phaser.min.js"></script><script defer src="game.js"></script><script defer src="screens.js"></script>
 </head>
 <body>
-<main>
-  <header><h1>Reach the door</h1><p>Describe a level, generate it, then try it out.</p></header>
-  <div class="layout">
-    <section aria-label="Game">
-      <div id="game" tabindex="0" aria-label="Platform game. Avoid lava and reach the door."></div>
-      <div class="controls"><button id="restart" type="button" disabled>Restart level</button><button id="rate-now" type="button" hidden>Rate this level</button><span class="keys">A / D or arrows to move · Space / W / Up to jump · R to restart</span></div>
-      <p id="play-status" role="status">Loading the practice level…</p>
-      <section id="review-box" class="human-box" hidden aria-label="Review the returned level">
-        <h2>Review the level before playing</h2>
-        <p id="review-summary"></p>
-        <div class="button-row"><button id="accept" type="button">Accept and play</button><button id="reject" type="button">Reject</button></div>
-        <div id="reject-box" hidden>
-          <label for="reject-reason">Why reject it?</label>
-          <select id="reject-reason">
-            <option value="door_unreachable">The door looks unreachable</option>
-            <option value="too_easy">Too easy for what I asked</option>
-            <option value="too_hard">Too hard for what I asked</option>
-            <option value="missing_requested">Something I asked for is missing</option>
-            <option value="other">Other</option>
-          </select>
-          <label for="reject-comment">Comment (optional)</label>
-          <input id="reject-comment" maxlength="300" autocomplete="off">
-          <button id="reject-confirm" type="button">Reject this level</button>
+<header class="topbar">
+  <span class="brand">Reach the door</span>
+  <span id="connection-chip" class="chip">Checking connection…</span>
+</header>
+<p id="status" role="status" aria-live="polite">Checking the connection…</p>
+<main id="app">
+
+  <!-- 01 Startup -->
+  <section class="screen" id="screen-startup" data-title="Start" hidden>
+    <div class="startup">
+      <h1 tabindex="-1">Reach the door</h1>
+      <p class="lead">Describe a level, an AI model builds it, then you play it.</p>
+      <figure class="preview-figure">
+        <div class="game-frame"><div class="game-slot" id="slot-startup"></div></div>
+        <figcaption>Practice level, hand-written. It was not made by an AI model.</figcaption>
+      </figure>
+      <button id="start" class="primary big" type="button">Start</button>
+    </div>
+  </section>
+
+  <!-- 02 Main menu -->
+  <section class="screen" id="screen-menu" data-title="Main menu" hidden>
+    <div class="two-col">
+      <div class="card">
+        <h2>Level map</h2>
+        <div class="level-map" id="menu-map"></div>
+        <p class="muted small" id="menu-progress"></p>
+      </div>
+      <div class="card menu">
+        <h1 tabindex="-1">Menu</h1>
+        <button id="new-game" class="primary" type="button">New game</button>
+        <div id="new-game-confirm" class="confirm" hidden>
+          <p>Start again from level 1? Your level progress on this computer is cleared. Saved levels, ratings and your API key are kept.</p>
+          <div class="button-row"><button id="new-game-yes" class="primary" type="button">Start again</button><button id="new-game-no" type="button">Cancel</button></div>
         </div>
-        <button id="regenerate" type="button" hidden>Generate again with my feedback</button>
-      </section>
-      <section id="rating-box" class="human-box" hidden aria-label="Rate the level">
-        <h2>Rate this level</h2>
-        <fieldset><legend>How hard was it? (1 = very easy, 5 = very hard)</legend>
-          <label><input type="radio" name="rate-difficulty" value="1"> 1</label><label><input type="radio" name="rate-difficulty" value="2"> 2</label><label><input type="radio" name="rate-difficulty" value="3"> 3</label><label><input type="radio" name="rate-difficulty" value="4"> 4</label><label><input type="radio" name="rate-difficulty" value="5"> 5</label>
+        <button id="continue" type="button">Continue</button>
+        <p id="continue-note" class="muted small"></p>
+        <button id="open-settings" type="button">Settings</button>
+        <button id="open-compare" type="button">Compare models</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 03 Settings -->
+  <section class="screen" id="screen-settings" data-title="Settings" hidden>
+    <h1 tabindex="-1">Settings</h1>
+    <div class="two-col">
+      <div class="card">
+        <h2>Connection</h2>
+        <p><span id="provider-name">Claude</span>: <span id="connection-status" role="status"></span></p>
+        <form id="gpt-settings">
+          <label id="key-label" for="api-key">Claude API key</label><input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
+          <div class="button-row"><button id="connect" type="submit" class="primary">Save key</button><button id="forget-key" type="button">Forget saved key</button></div>
+        </form>
+        <p class="muted small">The key is saved encrypted for your Windows account on this PC. It is never shown on this page or stored in the browser.</p>
+        <p class="muted small"><a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">Get a Claude API key</a></p>
+      </div>
+      <div class="card">
+        <h2>Controls</h2>
+        <dl class="facts">
+          <dt>Move</dt><dd>A / D or left / right arrows</dd>
+          <dt>Jump</dt><dd>Space, W or up arrow</dd>
+          <dt>Retry</dt><dd>R</dd>
+          <dt>Pause</dt><dd>Esc or P</dd>
+        </dl>
+        <h2>Display</h2>
+        <fieldset class="inline-choice"><legend>Text size</legend>
+          <label><input type="radio" name="text-size" value="normal" checked> Normal</label>
+          <label><input type="radio" name="text-size" value="large"> Large</label>
+          <label><input type="radio" name="text-size" value="larger"> Larger</label>
         </fieldset>
-        <fieldset><legend>Did it match your request?</legend>
-          <label><input type="radio" name="rate-matched" value="yes"> Yes</label><label><input type="radio" name="rate-matched" value="partly"> Partly</label><label><input type="radio" name="rate-matched" value="no"> No</label>
-        </fieldset>
-        <fieldset><legend>Was it fair?</legend>
-          <label><input type="radio" name="rate-fair" value="yes"> Yes</label><label><input type="radio" name="rate-fair" value="no"> No</label>
-        </fieldset>
-        <label for="rating-comment">Comment (optional)</label>
-        <input id="rating-comment" maxlength="300" autocomplete="off">
-        <button id="rating-save" type="button">Save rating</button>
-        <p id="rating-status" role="status"></p>
-      </section>
-      <h2 class="results-title">Results</h2>
-      <div class="results-wrap"><table id="results">
-        <thead><tr><th>Time</th><th>Model</th><th>Result</th><th>Reply</th><th>Level</th><th>Your review</th><th>Lava deaths</th><th>Door</th><th>Your rating</th></tr></thead>
-        <tbody><tr id="results-empty"><td colspan="9">No levels generated yet.</td></tr></tbody>
-      </table></div>
-    </section>
-    <aside>
-      <h2>Describe the level</h2>
-      <form id="generation-form">
-        <label for="model">Model</label>
-        <select id="model" disabled>
-          <option value="claude-haiku-4-5-20251001">Claude Haiku 4.5</option>
-          <option value="claude-sonnet-4-6">Claude Sonnet 4.6</option>
-          <option value="claude-opus-4-6">Claude Opus 4.6</option>
-        </select>
-        <label for="preset">Difficulty</label>
-        <select id="preset"><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select>
+        <dl class="facts">
+          <dt>Camera</dt><dd>Fixed side view</dd>
+          <dt>Sound</dt><dd>Not available. The game has no sound yet.</dd>
+        </dl>
+      </div>
+    </div>
+    <div class="nav-row"><button id="settings-back" type="button">Back</button></div>
+  </section>
+
+  <!-- 04 Level hub -->
+  <section class="screen" id="screen-hub" data-title="Level hub" hidden>
+    <h1 tabindex="-1">Level hub</h1>
+    <div class="two-col">
+      <div class="card">
+        <h2>Level map</h2>
+        <div class="level-map" id="hub-map"></div>
+        <p class="muted small">Click a finished or ready level to play it. It loads the saved level and makes no API call.</p>
+      </div>
+      <div class="card">
+        <h2>Current progress</h2>
+        <ul id="hub-progress" class="plain"></ul>
+        <div class="stack">
+          <button id="hub-play" class="primary" type="button" hidden>Play level</button>
+          <button id="hub-create" class="primary" type="button">Create next level</button>
+        </div>
+        <p id="hub-note" class="muted small"></p>
+        <hr>
+        <button id="hub-practice" type="button">Play practice level</button>
+        <div id="replay-box" hidden>
+          <label for="replay">Play a saved level (no API call)</label>
+          <select id="replay"></select>
+          <button id="replay-load" type="button">Load saved level</button>
+        </div>
+      </div>
+    </div>
+    <div class="nav-row"><button id="hub-menu" type="button">Menu</button><button id="hub-compare" type="button">Compare models</button></div>
+  </section>
+
+  <!-- 05 Level request -->
+  <section class="screen" id="screen-request" data-title="Level request" hidden>
+    <p class="step">Step 1 of 3 · <span id="request-stage"></span></p>
+    <h1 tabindex="-1" id="request-title">What would you like in the next level?</h1>
+    <div class="two-col">
+      <div class="card">
+        <p class="muted small">Setting: the same side-view world, movement and jump height for every level.</p>
+        <h2>Challenge</h2>
         <div class="pair">
           <div><label for="platforms">Platforms</label>
             <select id="platforms"><option value="">Model chooses</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></div>
-          <div><label for="lava-count">Lava pits</label>
+          <div><label for="lava-count">Short lava pits</label>
             <select id="lava-count"><option value="">Model chooses</option><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option></select></div>
         </div>
         <label for="door">Door</label>
         <select id="door"><option value="normal">Normal height</option><option value="high">High up on a ledge</option></select>
-        <label class="check"><input type="checkbox" id="rising"> Rising lava</label>
-        <label class="check"><input type="checkbox" id="tricks"> Trick platforms</label>
-        <label for="request">Extra notes (optional)</label>
-        <textarea id="request" rows="3" maxlength="600" placeholder="e.g. make the last jump the hardest"></textarea>
-        <p class="preview-label">Request that will be sent</p>
-        <p id="request-preview"></p>
-        <button id="generate" type="submit" disabled>Generate with Claude</button>
-      </form>
-      <p id="status" role="status" aria-live="polite">Checking the connection…</p>
-      <div id="replay-box" hidden>
-        <label for="replay">Replay a saved level (no API call)</label>
-        <select id="replay"></select>
-        <button id="replay-load" type="button">Load saved level</button>
+        <label class="check"><input type="checkbox" id="rising"> Rising lava: the whole floor rises from your first move</label>
+        <label class="check"><input type="checkbox" id="tricks"> Trick platforms: they dodge just before you land</label>
+        <label for="request">Your request (optional)</label>
+        <textarea id="request" rows="3" maxlength="600" placeholder="e.g. Leave a straightforward route to the door."></textarea>
+        <button id="surprise" type="button">Surprise me</button>
       </div>
-      <p class="hint">Ask for rising floor lava, a higher door and trick platforms that dodge your jumps. Restart resets the lava; platform tricks repeat the same way on every try.</p>
-      <details id="setup"><summary>Setup</summary>
-        <form id="gpt-settings">
-          <label id="key-label" for="api-key">Claude API key</label><input id="api-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
-          <button id="connect" type="submit">Save setup</button>
-        </form>
-        <p id="connection-status" role="status"></p>
-        <p class="hint">The key is saved encrypted for your Windows account on this PC.</p>
-        <button id="forget-key" type="button">Forget saved key</button>
-        <p class="hint"><a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">Get a Claude API key</a>. Claim eligible Max API credit in Claude Settings → Billing.</p>
-      </details>
-    </aside>
-  </div>
-  <section class="note" aria-label="Prompt and result note">
-    <h2>Quick note</h2>
-    <div class="note-grid">
-      <div><h3>Request</h3><p id="note-prompt">No request yet.</p></div>
-      <div><h3>Result</h3><p id="note-result">Hand-written practice level. Nothing generated yet.</p></div>
-      <div><label for="issue">Issue noted</label><textarea id="issue" rows="3" placeholder="e.g. The second platform was too high to reach."></textarea></div>
+      <div class="card">
+        <h2>Request that will be sent</h2>
+        <p id="request-preview" class="request-preview"></p>
+        <p class="muted small">Supported: platforms, short lava pits, rising lava, a raised door and trick platforms. Anything else in your request may be ignored.</p>
+      </div>
     </div>
-    <button id="copy-note" type="button">Copy note</button><span id="note-status" role="status"></span>
+    <div class="nav-row"><button id="request-back" type="button">Back</button><button id="request-next" class="primary" type="button">Next</button></div>
+  </section>
+
+  <!-- 06 Model and difficulty -->
+  <section class="screen" id="screen-model" data-title="Model and difficulty" hidden>
+    <p class="step">Step 2 of 3 · <span id="model-stage"></span></p>
+    <h1 tabindex="-1">Choose a model and difficulty</h1>
+    <div class="two-col">
+      <div class="card">
+        <fieldset class="choice-list"><legend>Model</legend><div id="model-choices"></div></fieldset>
+        <fieldset class="inline-choice"><legend>Difficulty</legend>
+          <label><input type="radio" name="difficulty" value="easy"> Easy</label>
+          <label><input type="radio" name="difficulty" value="medium" checked> Medium</label>
+          <label><input type="radio" name="difficulty" value="hard"> Hard</label>
+        </fieldset>
+        <p id="difficulty-note" class="muted small"></p>
+      </div>
+      <div class="card">
+        <h2>Request that will be sent</h2>
+        <p id="model-preview" class="request-preview"></p>
+        <div id="not-configured" class="warning" hidden>
+          <p>No API key is saved, so levels cannot be generated yet.</p>
+          <button id="model-settings" type="button">Open settings</button>
+        </div>
+      </div>
+    </div>
+    <div class="nav-row"><button id="model-back" type="button">Back</button><button id="generate" class="primary" type="button" disabled>Generate level</button></div>
+  </section>
+
+  <!-- 07 Generation and preview -->
+  <section class="screen" id="screen-preview" data-title="Generation and preview" hidden>
+    <p class="step">Step 3 of 3 · <span id="preview-stage"></span></p>
+    <h1 tabindex="-1">Level preview</h1>
+    <div class="two-col wide-left">
+      <div>
+        <div class="game-frame">
+          <div class="game-slot" id="slot-preview"></div>
+          <div id="preview-cover" class="cover" hidden><p id="preview-cover-text">Generating…</p></div>
+        </div>
+        <p class="muted small" id="preview-caption"></p>
+      </div>
+      <div class="card">
+        <p><span id="preview-state" class="pill">Waiting</span></p>
+        <p id="preview-message"></p>
+        <ul id="preview-checks" class="checks"></ul>
+        <dl id="preview-facts" class="facts"></dl>
+        <section id="review-box" class="human-box" hidden aria-label="Review the returned level">
+          <h2>Your review</h2>
+          <p id="review-summary"></p>
+          <div class="button-row" id="review-buttons"><button id="accept" type="button" class="primary">Accept</button><button id="reject" type="button">Reject</button></div>
+          <div id="reject-box" hidden>
+            <label for="reject-reason">Why reject it?</label>
+            <select id="reject-reason">
+              <option value="door_unreachable">The door looks unreachable</option>
+              <option value="too_easy">Too easy for what I asked</option>
+              <option value="too_hard">Too hard for what I asked</option>
+              <option value="missing_requested">Something I asked for is missing</option>
+              <option value="other">Other</option>
+            </select>
+            <label for="reject-comment">Comment (optional)</label>
+            <input id="reject-comment" maxlength="300" autocomplete="off">
+            <button id="reject-confirm" type="button">Reject this level</button>
+          </div>
+        </section>
+        <div class="button-row">
+          <button id="regenerate" type="button" hidden>Generate again with my feedback</button>
+          <button id="retry-generation" type="button" hidden>Try again</button>
+        </div>
+      </div>
+    </div>
+    <div class="nav-row"><button id="edit-request" type="button">Edit request</button><button id="play-level" class="primary" type="button" disabled>Play level</button></div>
+  </section>
+
+  <!-- 08 Gameplay -->
+  <section class="screen" id="screen-play" data-title="Gameplay" hidden>
+    <div class="play-head">
+      <h1 tabindex="-1" id="play-title">Level</h1>
+      <span id="play-source" class="pill"></span>
+      <button id="pause" type="button">Pause</button>
+    </div>
+    <div class="game-frame">
+      <div class="game-slot" id="slot-play">
+        <div id="game" tabindex="0" aria-label="Platform game. Avoid lava and reach the door."></div>
+      </div>
+      <div id="pause-overlay" class="cover" hidden>
+        <div class="overlay-card" role="dialog" aria-labelledby="pause-title">
+          <h2 id="pause-title">Ready</h2>
+          <p id="pause-text" class="muted small"></p>
+          <button id="resume" class="primary" type="button">Start</button>
+          <button id="retry" type="button">Retry</button>
+          <button id="end-level" type="button">End level</button>
+          <button id="play-settings" type="button">Settings</button>
+          <button id="leave-play" type="button">Return to hub</button>
+        </div>
+      </div>
+    </div>
+    <div class="hud">
+      <span>Deaths: <b id="hud-deaths">0</b></span><span>Restarts: <b id="hud-restarts">0</b></span><span>Time: <b id="hud-time">not started</b></span>
+      <button id="restart" type="button">Retry</button>
+      <span class="keys">Move: A / D or arrows · Jump: Space / W / Up · Retry: R · Pause: Esc</span>
+    </div>
+    <p id="play-status" class="muted small"></p>
+  </section>
+
+  <!-- 09 Results and next level -->
+  <section class="screen" id="screen-results" data-title="Results and next level" hidden>
+    <h1 tabindex="-1" id="results-title">Level complete</h1>
+    <div class="two-col">
+      <div class="card">
+        <canvas id="results-map" class="mini-map" width="480" height="270" aria-label="Side view of the level"></canvas>
+        <h2>Your play</h2>
+        <dl id="results-play" class="facts"></dl>
+      </div>
+      <div class="card">
+        <h2>Level</h2>
+        <dl id="results-level" class="facts"></dl>
+        <section id="rating-box" class="human-box" aria-label="Rate the level">
+          <h2>Rate this level (optional)</h2>
+          <fieldset><legend>How hard was it? (1 = very easy, 5 = very hard)</legend>
+            <label><input type="radio" name="rate-difficulty" value="1"> 1</label><label><input type="radio" name="rate-difficulty" value="2"> 2</label><label><input type="radio" name="rate-difficulty" value="3"> 3</label><label><input type="radio" name="rate-difficulty" value="4"> 4</label><label><input type="radio" name="rate-difficulty" value="5"> 5</label>
+          </fieldset>
+          <fieldset><legend>Did it match your request?</legend>
+            <label><input type="radio" name="rate-matched" value="yes"> Yes</label><label><input type="radio" name="rate-matched" value="partly"> Partly</label><label><input type="radio" name="rate-matched" value="no"> No</label>
+          </fieldset>
+          <fieldset><legend>Was it fair?</legend>
+            <label><input type="radio" name="rate-fair" value="yes"> Yes</label><label><input type="radio" name="rate-fair" value="no"> No</label>
+          </fieldset>
+          <label for="rating-comment">Comment (optional)</label>
+          <input id="rating-comment" maxlength="300" autocomplete="off">
+          <button id="rating-save" type="button">Save rating</button>
+          <p id="rating-status" role="status" class="small"></p>
+        </section>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Next level</h2>
+      <ol id="progression" class="progression-strip"></ol>
+      <p id="next-note" class="muted small"></p>
+    </div>
+    <div class="nav-row"><button id="results-hub" type="button">Return to hub</button><button id="results-replay" type="button">Replay same layout</button><button id="results-next" class="primary" type="button">Create next level</button></div>
+    <details class="card log">
+      <summary>Session log and quick note</summary>
+      <div class="results-wrap"><table id="results">
+        <thead><tr><th>Time</th><th>Model</th><th>Result</th><th>Reply</th><th>Level</th><th>Your review</th><th>Lava deaths</th><th>Door</th><th>Your rating</th></tr></thead>
+        <tbody><tr id="results-empty"><td colspan="9">No levels generated yet.</td></tr></tbody>
+      </table></div>
+      <div class="note-grid">
+        <div><h3>Request</h3><p id="note-prompt">No request yet.</p></div>
+        <div><h3>Result</h3><p id="note-result">Hand-written practice level. Nothing generated yet.</p></div>
+        <div><label for="issue">Issue noted</label><textarea id="issue" rows="3" placeholder="e.g. The second platform was too high to reach."></textarea></div>
+      </div>
+      <button id="copy-note" type="button">Copy note</button><span id="note-status" role="status" class="small"></span>
+    </details>
+  </section>
+
+  <!-- 10 Model comparison -->
+  <section class="screen" id="screen-compare" data-title="Model comparison" hidden>
+    <h1 tabindex="-1">Compare saved levels</h1>
+    <p class="muted">Pick two saved runs. Replaying a level loads it from disk and makes no API call.</p>
+    <p id="compare-match" class="banner"></p>
+    <div class="two-col even">
+      <div class="card compare-col" id="compare-a">
+        <label for="compare-select-a">Run A</label><select id="compare-select-a"></select>
+        <div class="compare-body"></div>
+      </div>
+      <div class="card compare-col" id="compare-b">
+        <label for="compare-select-b">Run B</label><select id="compare-select-b"></select>
+        <div class="compare-body"></div>
+      </div>
+    </div>
+    <div class="nav-row"><button id="compare-back" type="button">Back</button></div>
   </section>
 </main>
 </body>

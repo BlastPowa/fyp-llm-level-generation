@@ -94,10 +94,13 @@ function logRun(run,result) {
 }
 async function loadReplays() {
   const {replays} = await api('/api/replays');
+  // Keep the user's choice when the list refreshes in the background.
+  const chosen = el('replay').value;
   el('replay').replaceChildren();
   for (const run of replays) {
     el('replay').add(new Option(savedDate(run.created_at) + ' · ' + modelLabel(run.model) + ' · ' + run.title,run.id));
   }
+  if (replays.some(run => run.id === chosen)) el('replay').value = chosen;
   el('replay-box').hidden = !replays.length;
 }
 function setBusy(busy) {

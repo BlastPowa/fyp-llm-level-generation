@@ -17,7 +17,7 @@ RULES = {
                     "exit_y": [132, 412], "exit_ledge_width": 128},
     "trick_platforms": "Optional random dodges: 1 or 2 hidden platforms move just before an airborne player lands. "
                        "Each dodges once per retry, sideways by up to 90px and vertically by up to 12px. "
-                       "Selection, destination and timing reroll each retry. Start and exit ledges never dodge.",
+                       "Selection, destination and timing are fixed for each level, so every retry plays the same. Start and exit ledges never dodge.",
     "mechanics": "Static platforms, short lava strips, and optional full-width rising floor lava. "
                  "Lava starts rising the moment the player first moves, with no countdown, pauses while editing, "
                  "and resets on retry. Enabled flood adds a safe starting ledge and an exit ledge."

@@ -8,6 +8,9 @@ const assert = require('node:assert/strict');
   try {
     await page.goto('http://127.0.0.1:8872/');
     await page.waitForFunction(() => typeof study !== 'undefined' && game.scene.getScene('Gameplay')?.player);
+    await page.locator('#request').fill('Create rising lava with platforms that dodge before landing');
+    await page.locator('#generate').click();
+    await page.waitForFunction(() => !study.busy && study.run.id !== 'baseline' && study.run.layout.trick_platforms);
     const selections = new Set(), seeds = new Set(), destinations = new Set();
     for (let i=0;i<8;i++) {
       await page.locator('#restart').click();
@@ -39,11 +42,12 @@ const assert = require('node:assert/strict');
       assert.equal(moved.used,true); assert.equal(moved.moves,1);
       destinations.add(moved.x+','+moved.y);
     }
-    assert.equal(seeds.size,8);
-    assert.ok(selections.size>1);
-    assert.ok(destinations.size>1);
+    // The same level must play the same way on every retry so the player can learn it.
+    assert.equal(seeds.size,1);
+    assert.equal(selections.size,1);
+    assert.equal(destinations.size,1);
     assert.deepEqual(errors,[]);
-    console.log('8 real jumps: platforms stay still while occupied, dodge before landing, keep collisions in sync, stay in bounds and reroll across retries.');
+    console.log('8 real jumps: platforms stay still while occupied, dodge before landing, keep collisions in sync, stay in bounds and repeat the same dodge on every retry.');
     console.log('No provider calls made.');
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

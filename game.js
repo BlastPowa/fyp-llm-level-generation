@@ -118,8 +118,10 @@ class Gameplay extends Phaser.Scene {
     this.addSolid('ground',480,500,960,80);
     layout.platforms.forEach((box,i) => this.addSolid('platform-' + (i+1),box.x,box.y,box.width,box.height));
     this.trickMoves = 0;
-    this.trickSeed = crypto.getRandomValues(new Uint32Array(1))[0];
-    this.trickRandom = new Phaser.Math.RandomDataGenerator([String(this.trickSeed)]);
+    // Seeded from the layout: the same level always picks the same trick platforms and the same dodges,
+    // so a player can learn it across retries.
+    this.trickSeed = JSON.stringify(layout);
+    this.trickRandom = new Phaser.Math.RandomDataGenerator([this.trickSeed]);
     this.trickPlatforms = [];
     if (layout.trick_platforms) {
       const candidates = layout.platforms.map((box,i) => this.namedObjects.get('platform-' + (i+1)));
@@ -235,11 +237,13 @@ class Gameplay extends Phaser.Scene {
       const predictedX = body.center.x+body.velocity.x*.20;
       if (gap < 0 || gap > 80 || Math.abs(predictedX-platform.x) > platform.width/2+8) continue;
       platform.dodged = true;
+      // Each platform has its own seeded sequence, so its dodge does not depend on the order platforms are reached.
+      const random = new Phaser.Math.RandomDataGenerator([this.trickSeed + platform.name]);
       for (let attempt=0; attempt<8; attempt++) {
-        const direction = this.trickRandom.frac()<.5 ? -1 : 1;
-        const x = Phaser.Math.Clamp(platform.x+direction*this.trickRandom.between(56,90),
+        const direction = random.frac()<.5 ? -1 : 1;
+        const x = Phaser.Math.Clamp(platform.x+direction*random.between(56,90),
           160+platform.width/2,800-platform.width/2);
-        const y = Phaser.Math.Clamp(platform.y+this.trickRandom.between(-12,12),
+        const y = Phaser.Math.Clamp(platform.y+random.between(-12,12),
           110+platform.height/2,460-platform.height/2);
         if (Math.abs(x-platform.x)<30) continue;
         const overlaps = [...this.namedObjects.values()].some(other =>
@@ -248,8 +252,8 @@ class Gameplay extends Phaser.Scene {
           Math.abs(y-other.y)<(platform.height+other.height)/2);
         if (overlaps) continue;
         this.trickMoves++;
-        this.tweens.add({targets:platform,x,y,duration:this.trickRandom.between(160,280),
-          delay:this.trickRandom.between(0,80),ease:'Cubic.Out',
+        this.tweens.add({targets:platform,x,y,duration:random.between(160,280),
+          delay:random.between(0,80),ease:'Cubic.Out',
           onUpdate:() => {
             platform.body.updateFromGameObject();
             platform.cap.setPosition(platform.x,platform.y-platform.height/2+2);

@@ -171,6 +171,34 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.call("/api/replay/not-an-id")[0], 404)
         self.assertEqual(self.server.calls, 4)
 
+    def test_request_choices_are_kept_with_the_record(self):
+        choices = {"platforms": 4, "lava": 1, "rising_lava": False, "trick_platforms": False,
+                   "door": "high", "notes": "  Keep it short.  "}
+        status, run = self.call("/api/generate", {"prompt": "Create a medium level with 4 platforms.",
+                                                  "difficulty": "medium", "choices": choices})
+        self.assertEqual(status, 200)
+        self.assertEqual(run["choices"], dict(choices, notes="Keep it short."))
+        bad = dict(choices, platforms=12)
+        self.assertEqual(self.call("/api/generate", {"prompt": "Create a level.", "difficulty": "medium", "choices": bad})[0], 400)
+        self.assertNotIn("choices", self.generate())
+
+    def test_review_and_rating_are_saved_without_calling_model(self):
+        run, invalid = self.generate(), self.generate("Return an invalid layout")
+        calls = self.server.calls
+        review = {"run_id": run["id"], "kind": "review", "decision": "rejected", "reason": "too_easy", "comment": "Flat."}
+        self.assertEqual(self.call("/api/feedback", review)[0], 200)
+        rating = {"run_id": run["id"], "kind": "rating", "difficulty": 2, "matched": "partly", "fair": "yes",
+                  "completed": True, "deaths": 3, "comment": ""}
+        self.assertEqual(self.call("/api/feedback", rating)[0], 200)
+        saved = json.loads((Path(self.temp.name)/"generations"/(run["id"]+".json")).read_text(encoding="utf-8"))
+        self.assertEqual([f["kind"] for f in saved["human_feedback"]], ["review", "rating"])
+        self.assertEqual(saved["human_feedback"][1]["difficulty"], 2)
+        self.assertEqual(self.call("/api/feedback", dict(review, reason="boring"))[0], 400)
+        self.assertEqual(self.call("/api/feedback", dict(rating, difficulty=6))[0], 400)
+        self.assertEqual(self.call("/api/feedback", dict(rating, run_id=invalid["id"]))[0], 409)
+        self.assertEqual(self.call("/api/feedback", dict(rating, run_id="not-an-id"))[0], 404)
+        self.assertEqual(self.server.calls, calls)
+
     def records(self):
         return [json.loads(p.read_text(encoding="utf-8")) for p in (Path(self.temp.name)/"generations").glob("*.json")]
 

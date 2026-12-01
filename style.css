@@ -46,7 +46,8 @@ summary { cursor:pointer; font-size:14px; }
 .human-box h2 { font-size:15px; margin:0 0 6px; }
 .human-box fieldset { border:0; padding:0; margin:8px 0; }
 .human-box legend { font-size:13px; font-weight:bold; margin-bottom:4px; }
-.human-box fieldset label { margin-right:14px; font-weight:normal; }
+.human-box fieldset label { display:inline-flex; align-items:center; gap:5px; margin:0 16px 0 0; font-weight:normal; }
+.human-box fieldset input { width:auto; margin:0; padding:0; }
 .button-row { display:flex; gap:10px; flex-wrap:wrap; }
 #rate-now { margin-left:0; }
 .results-title { font-size:15px; margin:18px 0 6px; }

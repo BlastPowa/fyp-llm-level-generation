@@ -69,7 +69,7 @@ function startRun(run) {
   if (game.scene.isActive('Gameplay')) scene().scene.restart();
   else game.scene.start('Gameplay');
   el('play-status').textContent = run.id === 'baseline'
-    ? 'Hand-written practice level — move to start the lava countdown.'
+    ? 'Hand-written practice level — the lava rises as soon as you move.'
     : run.layout.title + ' — try reaching the door.';
 }
 function describeLayout(layout) {
@@ -77,7 +77,7 @@ function describeLayout(layout) {
   const lava = layout.lava.map((p,i) => 'Lava pit ' + (i+1) + ': centre x=' + p.x + ', width ' + p.width + '.');
   const flood = layout.rising_lava;
   const floodNote = flood?.enabled
-    ? 'Full-floor rising lava: ' + flood.speed + ' px/s after ' + flood.delay + ' seconds of play; maximum rise ' + flood.max_height + ' px.'
+    ? 'Full-floor rising lava: ' + flood.speed + ' px/s from the first move; maximum rise ' + flood.max_height + ' px.'
     : 'No rising floor lava.';
   return layout.title + '\n' + layout.platforms.length + ' platforms; ' + layout.lava.length + ' short lava pits.\n' +
     [...platforms,...lava].join('\n') + '\n' + floodNote + '\nDoor centre y=' +
@@ -159,7 +159,7 @@ class Gameplay extends Phaser.Scene {
     this.namedObjects.set('player',this.player);
     if (this.flood?.enabled) {
       this.floodGraphics = this.add.graphics().setDepth(3);
-      this.floodLabel = this.add.text(934,24,'Move to start the lava countdown',{
+      this.floodLabel = this.add.text(934,24,'The lava rises as soon as you move',{
         fontFamily:'Arial',fontSize:'14px',color:'#883c27',backgroundColor:'#fff1da',padding:{x:8,y:5}
       }).setOrigin(1,0).setDepth(6);
       this.paintFlood();
@@ -178,7 +178,6 @@ class Gameplay extends Phaser.Scene {
     this.input.keyboard.on('keydown-R',this.handleRestart);
     this.events.once('shutdown',() => this.input.keyboard.off('keydown-R',this.handleRestart));
     if (document.activeElement?.matches('input,select,textarea')) this.pausePlay();
-    this.playNoted = false;
   }
 
   paintFlood() {
@@ -204,12 +203,11 @@ class Gameplay extends Phaser.Scene {
     if (!this.flood?.enabled) return;
     if (this.floodStarted) this.floodElapsed += Math.min(delta,50);
     const seconds = this.floodElapsed/1000;
-    const rise = Math.min(this.flood.max_height,Math.max(0,seconds-this.flood.delay)*this.flood.speed);
+    // No countdown: the lava climbs from the player's first move.
+    const rise = Math.min(this.flood.max_height,seconds*this.flood.speed);
     this.lavaTop = study.config.rules.world.ground_y-rise;
     if (this.floodStarted) {
-      this.floodLabel.setText(seconds < this.flood.delay
-        ? 'Lava rises in ' + Math.ceil(this.flood.delay-seconds) + 's'
-        : rise < this.flood.max_height ? 'The lava is rising — keep climbing!' : 'Lava at its highest level');
+      this.floodLabel.setText(rise < this.flood.max_height ? 'The lava is rising — get to the door!' : 'Lava at its highest level');
     }
     this.paintFlood();
     // Test the actual rising surface, not the old fixed strip at floor height.

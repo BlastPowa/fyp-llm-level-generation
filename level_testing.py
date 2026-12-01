@@ -2,7 +2,7 @@
 import hashlib
 import json
 
-VERSION = "level-generation-v3-trick-platforms"
+VERSION = "level-generation-v4-rise-on-move"
 MODEL = "gpt-5.4-mini-2026-03-17"
 RULES = {
     "world": {"width": 960, "height": 540, "ground_y": 460},
@@ -12,14 +12,14 @@ RULES = {
     "limits": {"max_platforms": 8, "max_lava": 4, "build_left": 160, "build_right": 800,
                "platform_min_top": 110, "platform_width": [32, 160],
                "platform_height": [16, 64], "lava_width": [24, 110]},
-    "rising_lava": {"speed": [2, 12], "delay": [3, 15], "max_height": [80, 240],
+    "rising_lava": {"speed": [2, 12], "delay": 0, "max_height": [80, 240],
                     "start_ledge": {"x": 70, "top": 430, "width": 120},
                     "exit_y": [132, 412], "exit_ledge_width": 128},
     "trick_platforms": "Optional random dodges: 1 or 2 hidden platforms move just before an airborne player lands. "
                        "Each dodges once per retry, sideways by up to 90px and vertically by up to 12px. "
                        "Selection, destination and timing reroll each retry. Start and exit ledges never dodge.",
     "mechanics": "Static platforms, short lava strips, and optional full-width rising floor lava. "
-                 "Lava starts rising after the first movement plus the chosen delay, pauses while editing, "
+                 "Lava starts rising the moment the player first moves, with no countdown, pauses while editing, "
                  "and resets on retry. Enabled flood adds a safe starting ledge and an exit ledge."
 }
 RULES_HASH = hashlib.sha256(json.dumps(RULES, sort_keys=True).encode()).hexdigest()
@@ -32,7 +32,7 @@ SCHEMA = {
         "rising_lava": {"type": "object", "additionalProperties": False, "properties": {
             "enabled": {"type": "boolean"},
             "speed": {"type": "integer", "description": "Pixels per second: 2..12 when enabled, else 0."},
-            "delay": {"type": "integer", "description": "Seconds after first movement: 3..15 when enabled, else 0."},
+            "delay": {"type": "integer", "description": "Always 0. The lava starts rising the moment the player first moves."},
             "max_height": {"type": "integer", "description": "Rise above floor in pixels: 80..240 when enabled, else 0."}
         }, "required": ["enabled", "speed", "delay", "max_height"]},
         "platforms": {"type": "array", "maxItems": 8, "items": {
@@ -73,8 +73,8 @@ RISING_DEMO = {
                   {"x": 596, "y": 248, "width": 112, "height": 16},
                   {"x": 744, "y": 188, "width": 112, "height": 16}],
     "lava": [], "exit_y": 132,
-    "rising_lava": {"enabled": True, "speed": 6, "delay": 4, "max_height": 220},
-    "trick_platforms": True
+    "rising_lava": {"enabled": True, "speed": 8, "delay": 0, "max_height": 220},
+    "trick_platforms": False
 }
 INSTRUCTIONS = (
     "Design a side-view platform level using the supplied fixed rules. "
@@ -96,8 +96,8 @@ INSTRUCTIONS = (
     "A supporting ledge at the exit's bottom (exit_y+48) is added automatically for a raised exit. "
     "If rising lava is not requested, use enabled=false, speed=0, delay=0, max_height=0 and exit_y=412 by default. "
     "If requested, enable a real full-width lava floor that starts at y=460 and rises by speed pixels per second "
-    "after first movement plus delay seconds. Use speed 2..12, delay 3..15, max_height 80..240. "
-    "For a slow flood use speed=6, delay=4, max_height=220 and exit_y=132. "
+    "from the moment the player first moves, with no countdown. Use speed 2..12, delay 0, max_height 80..240. "
+    "For a slow flood use speed=6, delay=0, max_height=220 and exit_y=132. "
     "The final lava surface is y=460-max_height; exit_y+48 must be at least 12px above that surface. "
     "The game adds a starting ledge at x=70, top y=430, width120. Build a reachable staircase from it to the exit ledge. "
     "For example centres (224,428),(348,368),(472,308),(596,248),(744,188), width112..128, height16, lead to exit_y=132. "
@@ -144,7 +144,7 @@ def validate_layout(layout):
             or any(type(flood.get(k)) is not int for k in ("speed", "delay", "max_height"))):
         errors.append("Rising lava needs enabled (boolean), speed, delay and max_height (integers).")
     elif flood["enabled"]:
-        if not (2 <= flood["speed"] <= 12 and 3 <= flood["delay"] <= 15 and 80 <= flood["max_height"] <= 240):
+        if not (2 <= flood["speed"] <= 12 and flood["delay"] == 0 and 80 <= flood["max_height"] <= 240):
             errors.append("Rising lava speed, delay or maximum height is outside the supported range.")
         if type(exit_y) is int and exit_y+48 > 460-flood["max_height"]-12:
             errors.append("The exit ledge must stay above the final lava surface.")

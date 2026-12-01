@@ -19,9 +19,9 @@ const assert = require('node:assert/strict');
     await page.locator('#game').click({position:{x:20,y:20}});
     await page.keyboard.down('ArrowRight'); await page.waitForTimeout(70); await page.keyboard.up('ArrowRight');
     assert.equal((await state()).started,true);
-    await page.waitForTimeout(4250);
-    assert.ok((await state()).top < 460);
-    console.log('Full-floor lava starts after movement and countdown, then rises');
+    await page.waitForTimeout(600);
+    assert.ok((await state()).top < 460,'Lava must start rising straight after the first move');
+    console.log('Full-floor lava stays still until the first move, then rises straight away');
     await page.locator('#request').fill('Create rising lava with steps to a high door');
     const paused = await state();
     await page.waitForTimeout(250);
@@ -34,7 +34,7 @@ const assert = require('node:assert/strict');
     // Isolate full-width collision above the old floor strip.
     await page.evaluate(() => {
       const s = game.scene.getScene('Gameplay');
-      s.floodElapsed = (s.flood.delay + 160/s.flood.speed)*1000;
+      s.floodElapsed = 160/s.flood.speed*1000;
       s.player.body.reset(500,290);
       s.player.setVelocity(0,0);
     });

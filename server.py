@@ -64,6 +64,17 @@ def clean_feedback(body):
             raise ValueError("Completion and deaths are missing.")
         return {"kind": "rating", "difficulty": difficulty, "matched": body["matched"], "fair": body["fair"],
                 "completed": body["completed"], "deaths": deaths, "comment": comment.strip()}
+    if body.get("kind") == "play":
+        # Sent by the game itself when the door is reached. Time counts from the first move and excludes pauses.
+        deaths, restarts, seconds = body.get("deaths"), body.get("restarts"), body.get("seconds")
+        if body.get("completed") is not True:
+            raise ValueError("Only a reached door is recorded as a completed play.")
+        if type(deaths) is not int or not 0 <= deaths <= 999 or type(restarts) is not int or not 0 <= restarts <= 999:
+            raise ValueError("Deaths and restarts are missing.")
+        if seconds is not None and (type(seconds) not in (int, float) or not 0 <= seconds <= 36000):
+            raise ValueError("Play time is out of range.")
+        return {"kind": "play", "completed": True, "deaths": deaths, "restarts": restarts,
+                "seconds": None if seconds is None else round(float(seconds), 1)}
     raise ValueError("Unknown feedback type.")
 
 
@@ -112,6 +123,7 @@ class GameServer(ThreadingHTTPServer):
         self.lock = threading.Lock()
         self.inflight = False
         self.calls = 0
+        self.call_limit = 20
 
     def records(self):
         folder = self.log_directory / "generations"
@@ -162,7 +174,7 @@ class GameHandler(SimpleHTTPRequestHandler):
                               "provider": self.server.provider, "provider_name": PROVIDERS[self.server.provider]["name"],
                               "models": MODEL_CHOICES[self.server.provider],
                               "key_saved": self.server.key_saved, "storage_error": self.server.storage_error,
-                              "calls": self.server.calls, "call_limit": 20, "version": VERSION,
+                              "calls": self.server.calls, "call_limit": self.server.call_limit, "version": VERSION,
                               "rules": RULES, "rules_hash": RULES_HASH, "presets": PRESETS,
                               "baseline": RISING_DEMO}
                 return self.send_json(200, result)
@@ -173,6 +185,18 @@ class GameHandler(SimpleHTTPRequestHandler):
                         for r in self.server.records()
                         if r.get("status") == "valid" and isinstance(r.get("layout"), dict) and not validate_layout(r["layout"])]
                 return self.send_json(200, {"replays": rows})
+            if url.path == "/api/runs":
+                # Every saved generation, including rejected replies and API errors, for the comparison screen.
+                # Prompts, settings and results only: the raw request and response payloads are left out.
+                rows = []
+                for r in self.server.records():
+                    layout = r.get("layout") if r.get("status") == "valid" and isinstance(r.get("layout"), dict) else None
+                    rows.append({key: r.get(key) for key in (
+                        "id", "created_at", "provider", "requested_model", "returned_model", "status", "prompt",
+                        "difficulty", "version", "rules_hash", "latency_ms", "usage", "validation_errors",
+                        "choices", "human_feedback")} | {
+                        "layout": layout, "replayable": layout is not None and not validate_layout(layout)})
+                return self.send_json(200, {"runs": rows})
             if url.path.startswith("/api/replay/"):
                 identifier = url.path.removeprefix("/api/replay/")
                 path = self.server.log_directory / "generations" / (identifier + ".json")
@@ -183,7 +207,7 @@ class GameHandler(SimpleHTTPRequestHandler):
                     return self.send_json(409, {"error": "This saved reply was not a valid level."})
                 # The saved layout is checked again with today's validator. Nothing is repaired.
                 return self.send_json(200, {"run": run, "check_errors": validate_layout(run["layout"])})
-            public = ("/", "/index.html", "/game.js", "/style.css", "/vendor/phaser.min.js",
+            public = ("/", "/index.html", "/game.js", "/screens.js", "/style.css", "/vendor/phaser.min.js",
                       "/assets/player.png", "/assets/brick.png", "/assets/door.png")
             if url.path not in public:
                 return self.send_error(404)
@@ -273,8 +297,8 @@ class GameHandler(SimpleHTTPRequestHandler):
                 return self.send_json(503, {"error": "Add your " + PROVIDERS[self.server.provider]["name"] + " API key in Setup."})
             if self.server.inflight:
                 return self.send_json(409, {"error": "A generation is already running."})
-            if self.server.calls >= 20:
-                return self.send_json(429, {"error": "The 20-generation server limit is reached."})
+            if self.server.calls >= self.server.call_limit:
+                return self.send_json(429, {"error": f"The {self.server.call_limit}-generation server limit is reached."})
             key, model = self.server.api_key, selected_model
             self.server.inflight = True
         record = {"id": str(uuid4()), "version": VERSION, "created_at": timestamp(),
@@ -339,7 +363,7 @@ class GameHandler(SimpleHTTPRequestHandler):
                 return self.send_json(404, {"error": "Unknown level."})
             record = json.loads(path.read_text(encoding="utf-8"))
             if record.get("status") != "valid":
-                return self.send_json(409, {"error": "Only built levels can be reviewed or rated."})
+                return self.send_json(409, {"error": "Only built levels can be reviewed, rated or completed."})
             entry["at"] = timestamp()
             record.setdefault("human_feedback", []).append(entry)
             write_json(path, record)

@@ -200,6 +200,41 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.call("/api/feedback", dict(rating, run_id="not-an-id"))[0], 404)
         self.assertEqual(self.server.calls, calls)
 
+    def test_completed_play_is_saved_without_calling_model(self):
+        run = self.generate()
+        calls = self.server.calls
+        play = {"run_id": run["id"], "kind": "play", "completed": True, "deaths": 2, "restarts": 1, "seconds": 14.27}
+        self.assertEqual(self.call("/api/feedback", play)[0], 200)
+        self.assertEqual(self.call("/api/feedback", dict(play, seconds=None))[0], 200)
+        saved = json.loads((Path(self.temp.name)/"generations"/(run["id"]+".json")).read_text(encoding="utf-8"))
+        self.assertEqual(saved["human_feedback"][0], dict(saved["human_feedback"][0], kind="play", seconds=14.3, deaths=2))
+        self.assertIsNone(saved["human_feedback"][1]["seconds"])
+        # Only a reached door counts; a level that was loaded but not finished is never recorded as completed.
+        self.assertEqual(self.call("/api/feedback", dict(play, completed=False))[0], 400)
+        self.assertEqual(self.call("/api/feedback", dict(play, deaths=-1))[0], 400)
+        self.assertEqual(self.call("/api/feedback", dict(play, seconds="fast"))[0], 400)
+        self.assertEqual(self.server.calls, calls)
+
+    def test_run_list_includes_every_status_without_raw_payloads(self):
+        valid, invalid = self.generate(), self.generate("Return an invalid layout")
+        failed = self.generate("Force API failure for testing")
+        calls = self.server.calls
+        status, body = self.call("/api/runs")
+        self.assertEqual(status, 200)
+        runs = {r["id"]: r for r in body["runs"]}
+        self.assertEqual({runs[valid["id"]]["status"], runs[invalid["id"]]["status"], runs[failed["id"]]["status"]},
+                         {"valid", "invalid_output", "api_error"})
+        self.assertTrue(runs[valid["id"]]["replayable"])
+        self.assertEqual(runs[valid["id"]]["layout"], valid["layout"])
+        self.assertIsNone(runs[invalid["id"]]["layout"])
+        self.assertFalse(runs[invalid["id"]]["replayable"])
+        self.assertTrue(runs[invalid["id"]]["validation_errors"])
+        for run in runs.values():
+            self.assertNotIn("request", run)
+            self.assertNotIn("response", run)
+            self.assertEqual(run["rules_hash"], RULES_HASH)
+        self.assertEqual(self.server.calls, calls)
+
     def records(self):
         return [json.loads(p.read_text(encoding="utf-8")) for p in (Path(self.temp.name)/"generations").glob("*.json")]
 
@@ -317,6 +352,7 @@ def serve_fixture():
         server = GameServer(("127.0.0.1", 8872), transport=fixture_transport, log_directory=folder,
                             credential_directory=Path(folder)/"credentials")
         server.api_key = "sk-fixture-only-no-live-access"
+        server.call_limit = 500  # Fixture calls are free; the browser checks make many of them.
         print("OFFLINE FIXTURE SERVER http://127.0.0.1:8872 — no provider calls", flush=True)
         try:
             server.serve_forever()

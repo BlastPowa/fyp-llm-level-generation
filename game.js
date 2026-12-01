@@ -38,7 +38,8 @@ function savedDate(iso) {
   return isNaN(date) ? iso : date.toLocaleDateString('en-IE',{day:'numeric',month:'short',year:'numeric'});
 }
 function countText(layout) {
-  return layout.platforms.length + ' platforms, ' + layout.lava.length + ' lava pits' +
+  const count = (n,word) => n + ' ' + word + (n === 1 ? '' : 's');
+  return count(layout.platforms.length,'platform') + ', ' + count(layout.lava.length,'lava pit') +
     (layout.rising_lava?.enabled ? ', rising lava' : '') + (layout.trick_platforms ? ', trick platforms' : '');
 }
 async function showBuild(run) {

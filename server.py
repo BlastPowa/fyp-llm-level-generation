@@ -20,6 +20,51 @@ from level_testing import (
 ROOT = Path(__file__).parent
 RUNS = ROOT.parent / "level-generation-runs"
 ID_PATTERN = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
+REVIEW_REASONS = ("door_unreachable", "too_easy", "too_hard", "missing_requested", "other")
+
+
+def clean_choices(choices):
+    """The options the user picked in the request form, kept with the record. None when the form was not used."""
+    if choices is None:
+        return None
+    if not isinstance(choices, dict) or set(choices) != {"platforms", "lava", "rising_lava", "trick_platforms", "door", "notes"}:
+        raise ValueError("Request choices are incomplete.")
+    platforms, lava = choices["platforms"], choices["lava"]
+    if platforms is not None and (type(platforms) is not int or not 1 <= platforms <= 8):
+        raise ValueError("Choose 1–8 platforms, or let the model choose.")
+    if lava is not None and (type(lava) is not int or not 0 <= lava <= 4):
+        raise ValueError("Choose 0–4 lava pits, or let the model choose.")
+    if type(choices["rising_lava"]) is not bool or type(choices["trick_platforms"]) is not bool:
+        raise ValueError("Rising lava and trick platforms must be on or off.")
+    if choices["door"] not in ("normal", "high") or not isinstance(choices["notes"], str) or len(choices["notes"]) > 600:
+        raise ValueError("Check the door height and notes.")
+    return dict(choices, notes=choices["notes"].strip())
+
+
+def clean_feedback(body):
+    """A user's review of a returned level, or their rating after playing it."""
+    comment = body.get("comment", "")
+    if not isinstance(comment, str) or len(comment) > 300:
+        raise ValueError("Keep the comment under 300 characters.")
+    if body.get("kind") == "review":
+        if body.get("decision") not in ("accepted", "rejected"):
+            raise ValueError("Accept or reject the level.")
+        reason = body.get("reason", "")
+        if body["decision"] == "rejected" and reason not in REVIEW_REASONS:
+            raise ValueError("Pick a reason for rejecting the level.")
+        return {"kind": "review", "decision": body["decision"],
+                "reason": reason if body["decision"] == "rejected" else "", "comment": comment.strip()}
+    if body.get("kind") == "rating":
+        difficulty, deaths = body.get("difficulty"), body.get("deaths")
+        if type(difficulty) is not int or not 1 <= difficulty <= 5:
+            raise ValueError("Rate the difficulty from 1 to 5.")
+        if body.get("matched") not in ("yes", "partly", "no") or body.get("fair") not in ("yes", "no"):
+            raise ValueError("Answer whether the level matched the request and was fair.")
+        if type(body.get("completed")) is not bool or type(deaths) is not int or not 0 <= deaths <= 999:
+            raise ValueError("Completion and deaths are missing.")
+        return {"kind": "rating", "difficulty": difficulty, "matched": body["matched"], "fair": body["fair"],
+                "completed": body["completed"], "deaths": deaths, "comment": comment.strip()}
+    raise ValueError("Unknown feedback type.")
 
 
 def timestamp():
@@ -166,6 +211,8 @@ class GameHandler(SimpleHTTPRequestHandler):
                 return self.forget_key()
             if self.path == "/api/generate":
                 return self.generate(body)
+            if self.path == "/api/feedback":
+                return self.feedback(body)
             self.send_json(404, {"error": "Unknown endpoint."})
         except (ValueError, TypeError, KeyError) as error:
             self.send_json(400, {"error": str(error)[:180] or "Invalid request."})
@@ -219,6 +266,7 @@ class GameHandler(SimpleHTTPRequestHandler):
         if difficulty not in PRESETS:
             raise ValueError("Select easy, medium or hard.")
         prompt = prompt.strip()
+        choices = clean_choices(body.get("choices"))
         preset_id = difficulty if prompt == PRESETS[difficulty]["prompt"] else "custom"
         with self.server.lock:
             if not self.server.api_key:
@@ -233,6 +281,8 @@ class GameHandler(SimpleHTTPRequestHandler):
                   "provider": PROVIDERS[self.server.provider]["name"], "requested_model": model, "prompt": prompt,
                   "difficulty": difficulty, "preset_id": preset_id, "rules": RULES,
                   "rules_hash": RULES_HASH, "status": "pending", "validation_errors": []}
+        if choices is not None:
+            record["choices"] = choices
         path = self.server.log_directory / "generations" / (record["id"] + ".json")
         payload = payload_for(self.server.provider, model, prompt, difficulty)
         record["request"] = payload
@@ -276,6 +326,24 @@ class GameHandler(SimpleHTTPRequestHandler):
                 self.server.inflight = False
         self.send_json(200, record)
 
+
+    def feedback(self, body):
+        """Store a human review or rating with the generation record. Never calls a model."""
+        run_id = body.get("run_id")
+        entry = clean_feedback(body)
+        if not isinstance(run_id, str) or not ID_PATTERN.fullmatch(run_id):
+            return self.send_json(404, {"error": "Unknown level."})
+        path = self.server.log_directory / "generations" / (run_id + ".json")
+        with self.server.lock:
+            if not path.exists():
+                return self.send_json(404, {"error": "Unknown level."})
+            record = json.loads(path.read_text(encoding="utf-8"))
+            if record.get("status") != "valid":
+                return self.send_json(409, {"error": "Only built levels can be reviewed or rated."})
+            entry["at"] = timestamp()
+            record.setdefault("human_feedback", []).append(entry)
+            write_json(path, record)
+        self.send_json(200, {"saved": entry})
 
 def serve(port=8871, provider="claude"):
     server = GameServer(("127.0.0.1", port), provider=provider)

@@ -14,6 +14,11 @@
       <div id="game" tabindex="0" aria-label="Platform game. Avoid lava and reach the door."></div>
       <div class="controls"><button id="restart" type="button" disabled>Restart level</button><span class="keys">A / D or arrows to move · Space / W / Up to jump · R to restart</span></div>
       <p id="play-status" role="status">Loading the practice level…</p>
+      <h2 class="results-title">Results</h2>
+      <div class="results-wrap"><table id="results">
+        <thead><tr><th>Time</th><th>Model</th><th>Result</th><th>Reply time</th><th>Tokens in / out</th><th>Level</th><th>Lava deaths</th><th>Door</th></tr></thead>
+        <tbody><tr id="results-empty"><td colspan="8">No levels generated yet.</td></tr></tbody>
+      </table></div>
     </section>
     <aside>
       <h2>Describe the level</h2>
@@ -30,13 +35,6 @@
         <textarea id="request" rows="5" minlength="5" maxlength="1500" required placeholder="Make the floor lava that slowly rises, with platforms leading up to a higher door."></textarea>
         <button id="generate" type="submit" disabled>Generate with Claude</button>
       </form>
-      <ol id="stages" class="stages" aria-label="Generation stages">
-        <li data-stage="request"><span class="stage-name">1. Request</span><code>getRequest()</code><span class="stage-note"></span></li>
-        <li data-stage="call"><span class="stage-name">2. Ask model</span><code>callAPI()</code><span class="stage-note"></span></li>
-        <li data-stage="check"><span class="stage-name">3. Check</span><code>checkLevel()</code><span class="stage-note"></span></li>
-        <li data-stage="build"><span class="stage-name">4. Build</span><code>buildLevel()</code><span class="stage-note"></span></li>
-        <li data-stage="play"><span class="stage-name">5. Play</span><code>playLevel()</code><span class="stage-note"></span></li>
-      </ol>
       <p id="status" role="status" aria-live="polite">Checking the connection…</p>
       <div id="replay-box" hidden>
         <label for="replay">Replay a saved level (no API call)</label>

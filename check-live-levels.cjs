@@ -8,7 +8,7 @@ const fs = require('node:fs');
   const errors = [], results = [], posts = [];
   page.on('pageerror',error => errors.push(error.message));
   page.on('request',request => { if (request.method() === 'POST') posts.push(new URL(request.url()).pathname); });
-  const stageState = name => page.locator('#stages [data-stage="' + name + '"]').getAttribute('data-state');
+  const latest = () => page.evaluate(() => [...document.querySelector('#results tbody tr').cells].map(cell => cell.textContent));
   try {
     await page.goto('http://127.0.0.1:8871/');
     await page.waitForFunction(() => typeof study !== 'undefined' && study.run && game.scene.getScene('Gameplay')?.player);
@@ -24,9 +24,7 @@ const fs = require('node:fs');
       await page.locator('#replay').selectOption(row.id);
       await page.locator('#replay-load').click();
       await page.waitForFunction(id => !study.busy && study.run.id === id,row.id);
-      assert.equal(await stageState('call'),'skipped');
-      assert.equal(await stageState('check'),'done');
-      assert.equal(await stageState('build'),'done');
+      assert.match((await latest())[2],/no API call/);
       await page.waitForTimeout(400);
       await page.locator('#game').click({position:{x:80,y:80}});
       const startX = await page.evaluate(() => game.scene.getScene('Gameplay').player.x);
@@ -83,7 +81,7 @@ const fs = require('node:fs');
         outcome = 'completed';
         attempts.push(outcome);
       }
-      if (attempts.length === 1) assert.equal(await stageState('play'),'done');
+      if (attempts.length === 1) assert.equal((await latest())[7],'Reached');
       const result = {model,run_id:run.id,generated_at:run.created_at,loaded:true,platforms:run.layout.platforms.length,
         lava:run.layout.lava.length,keyboard_playthrough:outcome,attempts};
       assert.equal(outcome,'completed','No completed route recorded for ' + model);

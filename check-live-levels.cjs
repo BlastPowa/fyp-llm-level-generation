@@ -1,17 +1,20 @@
-// Replay real saved Claude responses. This check makes NO generation calls.
+// Replay real saved Claude responses. This check makes NO generation calls and writes nothing:
+// the completed-play record the game sends at the door is blocked, so the research records stay untouched.
 const {chromium} = require(process.env.PLAYWRIGHT_PACKAGE || 'playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 (async () => {
   const browser = await chromium.launch({channel:'chrome',headless:true});
   const page = await browser.newPage({viewport:{width:1440,height:1100}});
-  const errors = [], results = [], posts = [];
+  const errors = [], results = [], posts = [], blocked = [];
   page.on('pageerror',error => errors.push(error.message));
   page.on('request',request => { if (request.method() === 'POST') posts.push(new URL(request.url()).pathname); });
   const latest = () => page.evaluate(() => [...document.querySelector('#results tbody tr').cells].map(cell => cell.textContent));
+  await page.route('**/api/feedback',route => { blocked.push(route.request().url()); return route.abort(); });
+  await page.route('**/api/generate',route => route.abort());
   try {
     await page.goto('http://127.0.0.1:8871/');
-    await page.waitForFunction(() => typeof study !== 'undefined' && study.run && game.scene.getScene('Gameplay')?.player);
+    await page.waitForFunction(() => typeof study !== 'undefined' && study.config && game.scene.getScene('Gameplay')?.player);
     // Only saved valid replies made under the current game rules are offered for replay.
     const {replays} = await (await page.request.get('http://127.0.0.1:8871/api/replays')).json();
     assert.ok(replays.length,'No saved valid reply matches the current game rules.');
@@ -20,13 +23,15 @@ const fs = require('node:fs');
       const run = (await (await page.request.get('http://127.0.0.1:8871/api/replay/' + row.id)).json()).run;
       assert.equal(run.provider,'Claude');
       assert.equal(run.response.model,model);
-      // Load it the way the demo does: through the page's replay control.
+      // Load it the way the demo does: through the hub's saved-level control, then Start.
+      await page.evaluate(() => go('hub'));
+      await page.waitForFunction(() => !document.getElementById('replay-box').hidden);
       await page.locator('#replay').selectOption(row.id);
       await page.locator('#replay-load').click();
-      await page.waitForFunction(id => !study.busy && study.run.id === id,row.id);
+      await page.waitForFunction(id => !study.busy && study.run.id === id && ui.screen === 'play',row.id);
       assert.match((await latest())[2],/no API call/);
       await page.waitForTimeout(400);
-      await page.locator('#game').click({position:{x:80,y:80}});
+      await page.locator('#resume').click();
       const startX = await page.evaluate(() => game.scene.getScene('Gameplay').player.x);
       await page.keyboard.down('ArrowRight');
       const deadline = Date.now()+15000;
@@ -55,9 +60,9 @@ const fs = require('node:fs');
       if (outcome === 'death') {
         // A failed greedy controller is not proof of an impossible level.
         // Use deliberate real key presses, landing on each returned platform.
-        await page.evaluate(run => startRun(run),run);
+        await page.evaluate(run => { startRun(run,'replay'); go('play'); },run);
         await page.waitForTimeout(400);
-        await page.locator('#game').click({position:{x:80,y:80}});
+        await page.locator('#resume').click();
         await page.keyboard.down('ArrowRight');
         const approach = run.layout.platforms[0].x-run.layout.platforms[0].width/2-16;
         await page.waitForFunction(x => game.scene.getScene('Gameplay').player.x >= x,approach);
@@ -89,7 +94,9 @@ const fs = require('node:fs');
       console.log(JSON.stringify(result));
     }
     assert.deepEqual(errors,[]);
-    assert.deepEqual(posts,[],'The replay check must not send any POST request.');
+    // The only POST the page may try is the completed-play record, and the check blocks it before it leaves the browser.
+    assert.deepEqual(posts.filter(path => path !== '/api/feedback'),[],'The replay check must not send any other POST request.');
+    assert.equal(blocked.length,posts.length);
     // A dated file per run keeps earlier verification records instead of overwriting them.
     const today = new Date().toISOString().slice(0,10);
     fs.writeFileSync('live-verification-' + today + '.json',JSON.stringify({date:today,new_api_calls:0,results},null,2));

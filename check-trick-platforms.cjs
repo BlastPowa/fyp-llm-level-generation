@@ -1,19 +1,18 @@
 const {chromium} = require(process.env.PLAYWRIGHT_PACKAGE || 'playwright');
 const assert = require('node:assert/strict');
+const {openGame,newRequest,generateAndPlay} = require('./check-helpers.cjs');
 (async () => {
   const browser = await chromium.launch({channel:'chrome',headless:true});
   const page = await browser.newPage({viewport:{width:1440,height:1000}});
   const errors = [];
   page.on('pageerror',e => errors.push(e.message));
   try {
-    await page.goto('http://127.0.0.1:8872/');
-    await page.waitForFunction(() => typeof study !== 'undefined' && game.scene.getScene('Gameplay')?.player);
-    await page.locator('#request').fill('Create rising lava with platforms that dodge before landing');
+    await openGame(page,'http://127.0.0.1:8872/');
+    await newRequest(page);
     await page.locator('#rising').check();
     await page.locator('#tricks').check();
-    await page.locator('#generate').click();
-    await page.waitForFunction(() => !study.busy && study.run.id !== 'baseline' && study.run.layout.trick_platforms);
-    await page.locator('#accept').click();
+    await generateAndPlay(page);
+    assert.equal(await page.evaluate(() => study.run.layout.trick_platforms),true);
     const selections = new Set(), seeds = new Set(), destinations = new Set();
     for (let i=0;i<8;i++) {
       await page.locator('#restart').click();

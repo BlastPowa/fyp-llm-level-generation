@@ -1,5 +1,6 @@
 const {chromium} = require(process.env.PLAYWRIGHT_PACKAGE || 'playwright');
 const assert = require('node:assert/strict');
+const {openGame,newRequest,generateAndPlay,playPractice} = require('./check-helpers.cjs');
 (async () => {
   const browser = await chromium.launch({channel:'chrome',headless:true});
   const page = await browser.newPage({viewport:{width:1440,height:1000}});
@@ -11,25 +12,24 @@ const assert = require('node:assert/strict');
       layout:study.run.layout,player:s.player.x,message:s.message.text};
   });
   try {
-    await page.goto('http://127.0.0.1:8872/');
-    await page.waitForFunction(() => typeof study !== 'undefined' && game.scene.getScene('Gameplay')?.player);
+    await openGame(page,'http://127.0.0.1:8872/');
     await page.waitForTimeout(400);
     assert.equal((await state()).top,460);
     assert.equal((await state()).started,false);
-    await page.locator('#game').click({position:{x:20,y:20}});
+    await playPractice(page);
     await page.keyboard.down('ArrowRight'); await page.waitForTimeout(70); await page.keyboard.up('ArrowRight');
     assert.equal((await state()).started,true);
     await page.waitForTimeout(600);
     assert.ok((await state()).top < 460,'Lava must start rising straight after the first move');
     console.log('Full-floor lava stays still until the first move, then rises straight away');
-    await page.locator('#request').fill('Create rising lava with steps to a high door');
+    await page.keyboard.press('Escape');
     const paused = await state();
     await page.waitForTimeout(250);
     assert.equal((await state()).elapsed,paused.elapsed);
-    await page.locator('#game').click({position:{x:20,y:20}});
+    await page.locator('#resume').click();
     await page.waitForTimeout(200);
     assert.ok((await state()).top < paused.top);
-    console.log('Typing pauses the rise; clicking the game resumes it');
+    console.log('Pausing stops the rise; Resume carries on from the same height');
 
     // Isolate full-width collision above the old floor strip.
     await page.evaluate(() => {
@@ -45,15 +45,16 @@ const assert = require('node:assert/strict');
     assert.equal((await state()).elapsed,0);
     console.log('The elevated lava surface kills; death resets the same layout and timer');
 
+    await page.evaluate(() => go('menu'));
+    await page.reload();
+    await page.waitForFunction(() => study.config && game.scene.getScene('Gameplay')?.player);
+    await newRequest(page);
     await page.locator('#rising').check();
-    await page.locator('#generate').click();
-    await page.waitForFunction(() => !study.busy && study.run.id !== 'baseline');
-    await page.locator('#accept').click();
+    await generateAndPlay(page);
     const generated = await state();
     assert.equal(generated.layout.rising_lava.enabled,true);
     assert.equal(generated.layout.exit_y,132);
-    assert.match(await page.locator('#note-result').innerText(),/Full-floor rising lava/);
-    await page.locator('#game').click({position:{x:20,y:20}});
+    assert.match(await page.locator('#note-result').textContent(),/Full-floor rising lava/);
     await page.waitForFunction(() => game.scene.getScene('Gameplay').player.body.blocked.down);
     for (const platform of generated.layout.platforms) {
       await page.keyboard.down('Space'); await page.keyboard.down('ArrowRight');
@@ -71,12 +72,14 @@ const assert = require('node:assert/strict');
     await page.keyboard.up('ArrowRight');
     console.log('Generated rising-lava fixture loads; full climbing route completed with keyboard input');
 
-    await page.locator('#restart').click();
+    // Door reached: the results screen, then the same layout again with fresh lava.
+    await page.waitForFunction(() => ui.screen === 'results');
+    await page.locator('#results-replay').click();
+    await page.locator('#resume').click();
     await page.waitForFunction(() => !game.scene.getScene('Gameplay').ended);
     assert.deepEqual((await state()).layout,generated.layout);
     assert.equal((await state()).top,460);
     // Cap and safe exit clearance.
-    await page.locator('#game').click({position:{x:20,y:20}});
     await page.evaluate(() => {
       const s = game.scene.getScene('Gameplay');
       s.floodStarted = true; s.floodElapsed = 100000;

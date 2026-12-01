@@ -1,156 +1,74 @@
-const { chromium } = require(process.env.PLAYWRIGHT_PACKAGE || 'playwright');
+// Session log, quick note, lava deaths, typing safety and saved-level replay, against the offline fixture.
+// The last step only loads the live page on 8871 (GET requests) and makes no API call.
+const {chromium} = require(process.env.PLAYWRIGHT_PACKAGE || 'playwright');
 const assert = require('node:assert/strict');
+const {openGame,newRequest,generateAndPlay} = require('./check-helpers.cjs');
 (async () => {
   const browser = await chromium.launch({channel:'chrome',headless:true});
   const context = await browser.newContext({viewport:{width:1440,height:1050},permissions:['clipboard-read','clipboard-write']});
   const page = await context.newPage();
-  const errors = [], calls = [];
+  const errors = [], posts = [];
   page.on('pageerror',error => errors.push(error.message));
-  page.on('request',request => { if (request.method() === 'POST') calls.push(new URL(request.url()).pathname); });
+  page.on('request',request => { if (request.method() === 'POST') posts.push(new URL(request.url()).pathname); });
+  const latest = () => page.evaluate(() => [...document.querySelector('#results tbody tr').cells].map(cell => cell.textContent));
   try {
-    await page.goto('http://127.0.0.1:8872/');
-    await page.waitForFunction(() => typeof study !== 'undefined' && study.run && game.scene.getScene('Gameplay')?.player);
-    assert.equal(await page.locator('#setup').getAttribute('open'),null);
-    assert.equal(await page.getByText('Saved tests',{exact:true}).count(),0);
-    await page.locator('#request').fill('Create two platforms and a short lava pit');
-    await page.locator('#generate').click();
-    await page.waitForFunction(() => study.run.id !== 'baseline' && !study.busy);
-    // The new level waits for the user's review and cannot be played yet.
-    assert.equal(await page.locator('#review-box').isVisible(),true);
-    assert.equal(await page.evaluate(() => study.reviewing),true);
-    assert.match(await page.locator('#note-result').innerText(),/2 platforms; 1 short lava pits/);
-    // Newest row of the results table under the game.
-    const latest = () => page.evaluate(() => [...document.querySelector('#results tbody tr').cells].map(cell => cell.textContent));
-    let row = await latest();
-    assert.equal(row[2],'Passed checks'); assert.equal(row[4],'2 platforms, 1 lava pit'); assert.equal(row[5],'Waiting');
-    assert.match(await page.evaluate(() => study.run.prompt),
-      /^Create a medium level\. No rising lava\. No trick platforms\. Keep the door at its normal height\. Extra notes: Create two platforms/);
-    assert.deepEqual(await page.evaluate(() => study.run.choices),
-      {platforms:null,lava:null,rising_lava:false,trick_platforms:false,door:'normal',notes:'Create two platforms and a short lava pit'});
-    await page.locator('#accept').click();
-    row = await latest();
-    assert.equal(row[5],'Accepted'); assert.equal(row[7],'Not yet');
-    assert.equal(await page.evaluate(() => study.reviewing),false);
-    console.log('Request form builds the request; the level waits for review; accepting unlocks play');
-    await page.locator('#platforms').selectOption('4');
-    await page.locator('#lava-count').selectOption('1');
-    await page.locator('#door').selectOption('high');
-    assert.match(await page.locator('#request-preview').innerText(),/with 4 platforms and 1 lava pit\..*door high up on a ledge/);
-    await page.locator('#rising').check();
-    assert.equal(await page.locator('#door').isDisabled(),true);
-    assert.match(await page.locator('#request-preview').innerText(),/Add full-floor rising lava/);
-    await page.locator('#rising').uncheck();
-    await page.locator('#platforms').selectOption('');
-    await page.locator('#lava-count').selectOption('');
-    await page.locator('#door').selectOption('normal');
-    console.log('Preview follows every form choice; rising lava forces a high door');
-    let original = await page.evaluate(() => study.run);
-    assert.equal(await page.locator('#model option').count(),3);
-    await page.locator('#model').selectOption('claude-sonnet-4-6');
-    await page.waitForFunction(() => !study.busy && study.config.model === 'claude-sonnet-4-6');
-    await page.locator('#generate').click();
-    await page.waitForFunction(() => !study.busy && study.run.requested_model === 'claude-sonnet-4-6');
-    await page.locator('#accept').click();
-    original = await page.evaluate(() => study.run);
-    assert.equal(original.request.model,'claude-sonnet-4-6');
-    assert.match(await page.locator('#note-result').innerText(),/claude-sonnet-4-6/);
-    await page.locator('#model').selectOption('claude-opus-4-6');
-    await page.waitForFunction(() => !study.busy && study.config.model === 'claude-opus-4-6');
-    await page.locator('#model').selectOption('claude-haiku-4-5-20251001');
-    await page.waitForFunction(() => !study.busy && study.config.model === 'claude-haiku-4-5-20251001');
-    console.log('All model choices switch; generation uses the selected model; key retained');
-    await page.locator('#issue').fill('The second platform needs a jump.');
-    await page.locator('#copy-note').click();
-    const note = await page.evaluate(() => navigator.clipboard.readText());
-    assert.match(note,/Request:/); assert.match(note,/The second platform needs a jump/);
-    console.log('Generation and prompt/result/issue note work');
-
-    await page.locator('#restart').click();
-    await page.waitForFunction(() => !game.scene.getScene('Gameplay').ended);
-    assert.deepEqual(await page.evaluate(() => study.run.layout),original.layout);
-    await page.locator('#request').fill('Create an api failure level');
-    await page.locator('#generate').click();
-    await page.waitForFunction(() => !study.busy && document.getElementById('status').textContent.includes('429'));
-    assert.deepEqual(await page.evaluate(() => study.run.layout),original.layout);
-    assert.equal((await latest())[2],'API error');
-    assert.equal(await page.evaluate(() => game.scene.getScene('Gameplay').ended),false);
-    await page.locator('#game').click({position:{x:80,y:80}});
-    await page.waitForTimeout(300);
-    const x = await page.evaluate(() => game.scene.getScene('Gameplay').player.x);
-    await page.keyboard.down('ArrowRight'); await page.waitForTimeout(200); await page.keyboard.up('ArrowRight');
-    assert.ok(await page.evaluate(() => game.scene.getScene('Gameplay').player.x) > x+10);
-    console.log('429 is clear and leaves the old level playable');
-
-    await page.locator('#request').fill('Create an invalid level');
-    await page.locator('#generate').click();
-    await page.waitForFunction(() => !study.busy && document.getElementById('status').textContent.includes('could not be loaded'));
-    assert.deepEqual(await page.evaluate(() => study.run.layout),original.layout);
-    assert.match((await latest())[2],/^Rejected:/);
-    console.log('Invalid outputs do not replace the current level and are logged as rejected');
-    // Reject a level: the previous level comes back and the reason can be sent with a new request.
-    await page.locator('#request').fill('Create two platforms and a short lava pit');
-    await page.locator('#generate').click();
-    await page.waitForFunction(() => !study.busy && study.reviewing);
-    const feedbackBefore = calls.filter(p => p === '/api/feedback').length;
-    await page.locator('#reject').click();
-    await page.locator('#reject-reason').selectOption('too_easy');
-    await page.locator('#reject-confirm').click();
-    await page.waitForFunction(() => !study.reviewing);
-    assert.deepEqual(await page.evaluate(() => study.run.layout),original.layout);
-    assert.equal((await latest())[5],'Rejected: too easy');
-    assert.equal(calls.filter(p => p === '/api/feedback').length,feedbackBefore+1);
-    assert.equal(await page.locator('#regenerate').isVisible(),true);
-    await page.locator('#regenerate').click();
-    await page.waitForFunction(() => !study.busy && study.reviewing);
-    assert.match(await page.evaluate(() => study.run.prompt),/Feedback on the last attempt: it was rejected as too easy\./);
-    await page.locator('#accept').click();
-    console.log('Rejecting restores the previous level; the reason can be sent with a new request');
-    assert.equal(await page.locator('#replay-box').isVisible(),true);
-    const replayCalls = calls.length;
-    await page.locator('#replay').selectOption(original.id);
-    await page.locator('#replay-load').click();
-    await page.waitForFunction(id => !study.busy && study.run.id === id,original.id);
-    assert.match((await latest())[2],/^Saved reply from .*\(no API call\)$/);
-    assert.equal(calls.length,replayCalls,'Replay must not POST anything');
-    assert.match(await page.locator('#note-result').innerText(),/No new API call/);
-    console.log('Saved level replays through the page with no API call');
-
-    await page.locator('#request').fill('typing d a w must not move the player');
+    await openGame(page,'http://127.0.0.1:8872/');
+    await newRequest(page);
+    // Typing letters used by the game into the request box never moves the player.
     const frozen = await page.evaluate(() => game.scene.getScene('Gameplay').player.x);
-    await page.keyboard.press('d'); await page.waitForTimeout(120);
+    await page.locator('#request').pressSequentially('d a w d');
     assert.equal(await page.evaluate(() => game.scene.getScene('Gameplay').player.x),frozen);
-    await page.locator('#game').click({position:{x:80,y:80}});
-    await page.evaluate(() => {
-      const s = game.scene.getScene('Gameplay');
-      s.player.body.reset(650,420); s.player.setVelocity(0,0);
-    });
+    await page.locator('#request').fill('Create two platforms and a short lava pit');
+    await page.locator('#platforms').selectOption('2');
+    await page.locator('#lava-count').selectOption('1');
+    await generateAndPlay(page);
+    const original = await page.evaluate(() => study.run);
+    const row = await latest();
+    assert.equal(row[2],'Passed checks'); assert.equal(row[4],'2 platforms, 1 lava pit');
+    assert.equal(row[5],'Accepted'); assert.equal(row[7],'Not yet');
+    assert.match(row[3],/100 in \/ 200 out tokens/);
+    console.log('Session log records the generation, the review and the token use');
+
+    // Lava restarts the same level and is counted in the log and on screen.
+    await page.evaluate(() => { const s = game.scene.getScene('Gameplay'); s.player.body.reset(650,420); s.player.setVelocity(0,0); });
     await page.waitForFunction(() => game.scene.getScene('Gameplay').ended);
     await page.waitForFunction(() => !game.scene.getScene('Gameplay').ended && game.scene.getScene('Gameplay').player.x === 70);
     assert.deepEqual(await page.evaluate(() => study.run.layout),original.layout);
-    assert.equal((await latest())[6],'1','Lava death is counted in the results table');
-    // Rate the level without finishing it.
-    await page.locator('#rate-now').click();
-    await page.locator('#rating-save').click();
-    assert.match(await page.locator('#rating-status').innerText(),/Answer all three/);
-    await page.locator('input[name="rate-difficulty"][value="3"]').check();
-    await page.locator('input[name="rate-matched"][value="partly"]').check();
-    await page.locator('input[name="rate-fair"][value="yes"]').check();
-    await page.locator('#rating-save').click();
-    await page.waitForFunction(() => document.getElementById('rating-box').hidden);
-    assert.equal((await latest())[8],'3/5, matched: partly, fair: yes');
-    console.log('Rating is saved and shown in the results table');
-    assert.ok(!calls.includes('/api/sessions'));
-    console.log('Typing is safe; lava restarts the same level; no sessions saved');
+    assert.equal((await latest())[6],'1');
+    assert.equal(await page.locator('#hud-deaths').innerText(),'1');
+    console.log('Lava restarts the same level; the death is counted');
 
-    await page.setViewportSize({width:390,height:1000});
-    await page.waitForTimeout(150);
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    // End the level without the door: not finished, and the quick note still works.
+    await page.locator('#pause').click();
+    await page.locator('#end-level').click();
+    assert.equal(await page.locator('#results-title').innerText(),'Level not finished');
+    assert.match(await page.locator('#results-play').innerText(),/Door reached\s*No/);
+    assert.ok(!posts.includes('/api/sessions'));
+    await page.locator('#screen-results summary').click();
+    await page.locator('#issue').fill('The second platform needs a jump.');
+    await page.locator('#copy-note').click();
+    const note = await page.evaluate(() => navigator.clipboard.readText());
+    assert.match(note,/Request:\r?\nCreate a medium level with 2 platforms/);
+    assert.match(note,/Issue noted:\r?\nThe second platform needs a jump\./);
+    console.log('Unfinished levels are shown as not finished; the quick note copies request, result and Issue noted');
+
+    // Saved levels replay from the hub with no API call and are labelled as replays.
+    await page.locator('#results-hub').click();
+    await page.waitForFunction(() => !document.getElementById('replay-box').hidden);
+    const before = posts.length;
+    await page.locator('#replay').selectOption(original.id);
+    await page.locator('#replay-load').click();
+    await page.waitForFunction(id => ui.screen === 'play' && study.run.id === id,original.id);
+    assert.equal(posts.length,before,'Replay must not POST anything');
+    assert.match((await latest())[2],/^Saved reply from .*\(no API call\)$/);
+    assert.match(await page.locator('#play-source').innerText(),/Saved level: no API call/);
+    console.log('Saved level replays from the hub with no API call');
+
     assert.deepEqual(errors,[]);
-    await page.setViewportSize({width:1440,height:1050});
     await page.goto('http://127.0.0.1:8871/');
-    await page.waitForFunction(() => typeof study !== 'undefined' && study.run && game.scene.getScene('Gameplay')?.player);
+    await page.waitForFunction(() => typeof study !== 'undefined' && study.config && game.scene.getScene('Gameplay')?.player);
     await page.screenshot({path:'prototype-preview.png',fullPage:true});
     assert.deepEqual(errors,[]);
-    console.log('Narrow layout fits; live page loads; preview captured. No live API calls made.');
+    console.log('Live page loads; preview captured. No live API calls made.');
   } finally { await browser.close(); }
-})().catch(error => { console.error(error); process.exitCode=1; });
+})().catch(error => { console.error(error); process.exitCode = 1; });

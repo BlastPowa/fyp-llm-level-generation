@@ -58,7 +58,7 @@ class LayoutTests(unittest.TestCase):
         self.assertTrue(validate_layout(layout))
 
     def test_rising_lava_limits_and_escape_ledge(self):
-        for field, value in (("speed", True), ("speed", 40), ("delay", -1), ("max_height", 400)):
+        for field, value in (("speed", True), ("speed", 40), ("delay", -1), ("delay", 4), ("max_height", 400)):
             layout = copy.deepcopy(RISING_DEMO)
             layout["rising_lava"][field] = value
             self.assertTrue(validate_layout(layout))
@@ -147,23 +147,29 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.server.calls, 1)
         self.assertNotIn(self.server.api_key, json.dumps(run))
 
-    def test_replay_lists_current_valid_runs_and_rechecks_without_calling_model(self):
+    def test_replay_lists_runs_that_pass_todays_checks_without_calling_model(self):
         valid, invalid = self.generate(), self.generate("Return an invalid layout")
-        old = self.generate()
-        old_path = Path(self.temp.name)/"generations"/(old["id"]+".json")
-        saved = json.loads(old_path.read_text(encoding="utf-8"))
-        saved["rules_hash"] = "older-rules"
-        old_path.write_text(json.dumps(saved), encoding="utf-8")
-        listed = [r["id"] for r in self.call("/api/replays")[1]["replays"]]
-        self.assertEqual(listed, [valid["id"]])
+        older, outdated = self.generate(), self.generate()
+        for run, change in ((older, None), (outdated, "countdown")):
+            path = Path(self.temp.name)/"generations"/(run["id"]+".json")
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            saved["rules_hash"] = "older-rules"
+            if change:  # A countdown was allowed under older rules but fails today's checks.
+                saved["layout"]["rising_lava"] = {"enabled": True, "speed": 6, "delay": 4, "max_height": 220}
+                saved["layout"]["exit_y"] = 132
+            path.write_text(json.dumps(saved), encoding="utf-8")
+        listed = sorted(r["id"] for r in self.call("/api/replays")[1]["replays"])
+        self.assertEqual(listed, sorted([valid["id"], older["id"]]))
         status, replay = self.call("/api/replay/"+valid["id"])
         self.assertEqual(status, 200)
         self.assertEqual(replay["check_errors"], [])
         self.assertEqual(replay["run"]["layout"], valid["layout"])
         self.assertEqual(self.call("/api/replay/"+invalid["id"])[0], 409)
-        self.assertEqual(self.call("/api/replay/"+old["id"])[0], 409)
+        status, replay = self.call("/api/replay/"+outdated["id"])
+        self.assertEqual(status, 200)
+        self.assertTrue(replay["check_errors"])  # Re-checked and rejected, never repaired.
         self.assertEqual(self.call("/api/replay/not-an-id")[0], 404)
-        self.assertEqual(self.server.calls, 3)
+        self.assertEqual(self.server.calls, 4)
 
     def records(self):
         return [json.loads(p.read_text(encoding="utf-8")) for p in (Path(self.temp.name)/"generations").glob("*.json")]

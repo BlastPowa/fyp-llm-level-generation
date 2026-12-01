@@ -58,6 +58,23 @@ A level can contain:
 
 The game opens on a hand-written practice level: a staircase of five platforms up to a raised door, with rising lava. It is labelled as practice and is not an AI output.
 
+## Screens
+
+The game is a short journey across ten screens, all around one Phaser canvas:
+
+1. **Start:** the hand-written practice level as a preview, labelled as not made by AI.
+2. **Menu:** New game, Continue (only when there is saved progress), Settings and Compare models.
+3. **Settings:** the encrypted API key, the controls, and a working text size option. There is no sound yet, so the page says so rather than showing a switch.
+4. **Level hub:** three levels with requested targets Easy, Medium and Hard. A level only unlocks when the door of the one before it is reached. Finished levels, the practice level and saved levels can be played again with no API call.
+5. **Level request:** the request form, Surprise me (fills the form from the supported features, no API call) and a preview of the exact text that will be sent.
+6. **Model and difficulty:** the models offered by the running server. Models from the other provider are shown as unavailable.
+7. **Preview:** generating, passed checks, rejected by the checks or no reply. The player accepts or rejects the level. Play is only possible after accepting, and the page says the route has not been tested.
+8. **Gameplay:** Start or Resume is needed before anything moves. Pause (Esc or P) offers Resume, Retry, End level, Settings and Return to hub. Deaths, restarts and play time from the first move are counted, with pauses left out.
+9. **Results:** what happened in play, the level and model, an optional rating, the progress strip and Create next level. The session log and the quick note with **Issue noted** are kept here.
+10. **Compare:** any two saved runs side by side with their request, difficulty, rules, result, reply time, tokens and any real play or rating data. Runs that differ in request, difficulty or rules are labelled as not a controlled comparison. Nothing is scored automatically.
+
+Progress, the request draft and the text size are kept in the browser on this computer. The API key never is.
+
 ## How a level is made
 
 1. **Request (player):** the player picks a model and a difficulty, then fills in the form: number of platforms and lava pits (or let the model choose), door height, rising lava, trick platforms and optional extra notes. A preview under the form shows the exact request text that will be sent. Ticking rising lava forces a high door, so the lava cannot cover it.
@@ -65,7 +82,7 @@ The game opens on a hand-written practice level: a staircase of five platforms u
 3. **Check:** the reply is checked for format, sizes and positions. Anything broken or out of bounds is rejected and never quietly fixed. The current level stays playable.
 4. **Build:** Phaser draws the platforms, lava and door, but the level cannot be played yet.
 5. **Review (player):** the page shows what was asked for next to what came back. The player accepts the level, or rejects it with a reason (door unreachable, too easy, too hard, something missing, or other) and an optional comment. A rejected level is removed and the previous level comes back. The player can then generate again with their reason added to the request.
-6. **Play (player):** the player tries to reach the door. Lava deaths and whether the door was reached are counted.
+6. **Play (player):** the player tries to reach the door. Lava deaths, restarts and play time are counted. Reaching the door is saved with the run and unlocks the next level.
 7. **Rate (player):** after reaching the door, or at any time with **Rate this level**, the player answers three questions: how hard it was (1 to 5), whether it matched the request (yes, partly or no) and whether it was fair (yes or no).
 
 Reviews and ratings are saved in the same record as the model's reply. Saving them never calls the model.
@@ -103,8 +120,8 @@ Requirements: Windows, Python 3 and a browser. No packages need installing for t
 
 1. Open `Start-Game.cmd`. It starts the local server and opens the game.
 2. Open **Setup** on the page, enter a Claude API key and save. The key is encrypted for the current Windows account and stored outside the project folder. It is never sent to the page. No key is included in this repository.
-3. Pick a model (Claude Haiku 4.5, Sonnet 4.6 or Opus 4.6), fill in the request form and click **Generate with Claude**. Each generation is a paid API call. Accept or reject the level, play it, then rate it.
-4. **Load saved level** replays a saved reply with no API call. Saved replies are checked again with today's rules and are never repaired.
+3. Click **Start**, then **New game**. Fill in the request, pick a model (Claude Haiku 4.5, Sonnet 4.6 or Opus 4.6) and click **Generate level**. Each generation is a paid API call. Accept or reject the level, play it, then rate it.
+4. Saved levels can be played from the hub or the comparison screen with no API call. They are checked again with today's rules and are never repaired.
 
 An OpenAI adapter is kept for the model comparison: `python server.py --provider openai`.
 
@@ -112,7 +129,7 @@ The server saves one JSON record per generation in `../level-generation-runs/gen
 
 ## Testing
 
-Backend tests (19), using fixture replies and temporary folders:
+Backend tests (21), using fixture replies and temporary folders:
 
 ```
 python test_server.py -v
@@ -122,27 +139,29 @@ Browser checks use Playwright against an offline fixture server, so they never c
 
 ```
 python test_server.py --serve-fixture
+node check-screens.cjs
 node check-prototype.cjs
 node check-rising-lava.cjs
 node check-trick-platforms.cjs
 ```
 
-`check-prototype` covers the request form and preview, the review step (accept, reject, generate again with feedback), rating, the results table, API errors, rejected replies, replay and narrow screens. `check-rising-lava` covers the rise, death and reset, and a full keyboard climb to the door. `check-trick-platforms` checks that platforms move before landing, stay in bounds and repeat the same way on every retry.
+`check-screens` walks all ten screens: navigation and Back, the kept draft, Surprise me, unavailable models, one request per click, accept and reject, invalid replies and API errors, Start and pause, retry with the same layout, completion only at the door, refresh and Continue, the comparison and replay without any request, and a 390 px wide screen. `check-prototype` covers the session log, lava deaths, typing safety, the quick note and saved-level replay. `check-rising-lava` covers the rise, death and reset, and a full keyboard climb to the door. `check-trick-platforms` checks that platforms move before landing, stay in bounds and repeat the same way on every retry.
 
-`node check-live-levels.cjs` replays the saved real replies through the page with the real server running, makes no API calls, and writes the result to `live-verification-YYYY-MM-DD.json`.
+`node check-live-levels.cjs` replays the saved real replies through the page with the real server running. It makes no API calls and blocks the completed-play record, so the saved runs are not changed. The result is written to `live-verification-YYYY-MM-DD.json`.
 
 ## Files
 
 | File | Purpose |
 |---|---|
-| `index.html`, `style.css` | Page layout, request form, review and rating boxes, results table |
-| `game.js` | Phaser game scene: movement, lava, rising lava, trick platforms and door |
-| `server.py` | Local server: model calls, checks, saved records, reviews and ratings |
+| `index.html`, `style.css` | The ten screens and their layout |
+| `screens.js` | Screen navigation, saved progress, hub, results and comparison |
+| `game.js` | Phaser game scene, requests, checks, review, rating and saved-level replay |
+| `server.py` | Local server: model calls, checks, saved records, reviews, ratings and completed plays |
 | `level_testing.py` | Game rules, level format and layout validator |
 | `providers.py` | Claude and OpenAI request adapters |
 | `key_store.py` | Encrypted API key storage (Windows DPAPI) |
 | `test_server.py` | Backend tests and the offline fixture server |
-| `check-*.cjs` | Browser checks |
+| `check-*.cjs` | Browser checks (`check-helpers.cjs` holds shared steps) |
 | `start_game.py`, `Start-Game.cmd` | Launcher |
 
 ## History

@@ -45,8 +45,10 @@ const assert = require('node:assert/strict');
     assert.equal((await state()).elapsed,0);
     console.log('The elevated lava surface kills; death resets the same layout and timer');
 
+    await page.locator('#rising').check();
     await page.locator('#generate').click();
     await page.waitForFunction(() => !study.busy && study.run.id !== 'baseline');
+    await page.locator('#accept').click();
     const generated = await state();
     assert.equal(generated.layout.rising_lava.enabled,true);
     assert.equal(generated.layout.exit_y,132);

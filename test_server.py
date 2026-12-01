@@ -30,7 +30,8 @@ def fixture_transport(payload, key):
         layout["lava"].append({"x": 420, "width": 48})
     if "invalid" in request["request"].lower():
         layout["platforms"][0]["x"] = -50
-    if "rising lava" in request["request"].lower():
+    # The request form writes "No rising lava." when the box is unticked.
+    if "rising lava" in request["request"].lower() and "no rising lava" not in request["request"].lower():
         layout = copy.deepcopy(RISING_DEMO)
         layout["trick_platforms"] = "dodge" in request["request"].lower()
     if "messages" in payload:

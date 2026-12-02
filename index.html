@@ -17,7 +17,7 @@
       <div id="game" tabindex="0" aria-label="Platform game. Avoid lava and reach the door."></div>
     </div>
     <p class="note center" id="startup-note">Practice level, hand-written (not made by AI).</p>
-    <p class="center"><button id="start" type="button">Start</button></p>
+    <p class="center"><button id="start" class="primary" type="button">Start</button></p>
   </section>
 
   <!-- 02 Main menu -->
@@ -26,7 +26,7 @@
       <div class="box"><h2>Level map</h2><div class="map" id="menu-map"></div></div>
       <div class="menu">
         <h1>Menu</h1>
-        <button id="new-game" type="button">New game</button>
+        <button id="new-game" class="primary" type="button">New game</button>
         <div id="new-game-confirm" hidden>
           <p>Start again from level 1? Your level progress is cleared. Saved levels and ratings are kept.</p>
           <button id="new-game-yes" type="button">Start again</button> <button id="new-game-no" type="button">Cancel</button>
@@ -51,7 +51,7 @@
       <tr><th>Camera</th><td>Fixed side view</td></tr>
       <tr><th><label id="key-label" for="api-key">Claude API key</label></th>
         <td><form id="gpt-settings"><input id="api-key" type="password" autocomplete="off" spellcheck="false">
-          <button id="connect" type="submit">Save key</button> <button id="forget-key" type="button">Forget key</button></form>
+          <button id="connect" class="primary" type="submit">Save key</button> <button id="forget-key" type="button">Forget key</button></form>
           <p class="note"><span id="provider-name">Claude</span>: <span id="connection-status"></span> The key is stored encrypted on this PC, never in the page.</p></td></tr>
     </table>
     <div class="buttons"><button id="settings-back" type="button">Back</button></div>
@@ -65,7 +65,7 @@
       <div>
         <p>Current progress</p>
         <ul id="hub-progress" class="plain"></ul>
-        <button id="hub-create" type="button">Create next level</button>
+        <button id="hub-create" class="primary" type="button">Create next level</button>
         <p class="note">Click a finished level on the map to play it again (no API call).</p>
       </div>
     </div>
@@ -88,7 +88,7 @@
     <label for="request">Your request (optional)</label>
     <textarea id="request" rows="4" maxlength="600" placeholder="e.g. Let me reach the door with a few simple jumps."></textarea>
     <p class="note">The setting, movement rules and jump height stay the same for every level.</p>
-    <div class="buttons"><button id="request-back" type="button">Back</button><button id="surprise" type="button">Surprise me</button><button id="request-next" type="button">Next</button></div>
+    <div class="buttons"><button id="request-back" type="button">Back</button><button id="surprise" type="button">Surprise me</button><button id="request-next" class="primary" type="button">Next</button></div>
   </section>
 
   <!-- 06 Model and difficulty -->
@@ -103,7 +103,7 @@
     </table>
     <p class="note">Later levels should get harder while keeping the same world.</p>
     <p id="not-configured" class="note" hidden>No API key saved, so levels cannot be generated. <button id="model-settings" type="button">Open settings</button></p>
-    <div class="buttons"><button id="model-back" type="button">Back</button><button id="generate" type="button" disabled>Generate level</button></div>
+    <div class="buttons"><button id="model-back" type="button">Back</button><button id="generate" class="primary" type="button" disabled>Generate level</button></div>
   </section>
 
   <!-- 07 Generation and preview -->
@@ -114,11 +114,12 @@
       <div>
         <p>Status: <b id="preview-state">Waiting</b></p>
         <ul id="preview-checks" class="plain"></ul>
+        <div id="build-box" hidden><p>Built from the reply:</p><ol id="build-log" class="note"></ol></div>
         <p>Target difficulty: <span id="preview-difficulty">–</span><br>Model: <span id="preview-model">–</span></p>
         <p id="preview-message"></p>
         <div id="review-box" hidden>
           <p id="review-summary"></p>
-          <div id="review-buttons"><button id="accept" type="button">Accept</button> <button id="reject" type="button">Reject</button></div>
+          <div id="review-buttons"><button id="accept" class="primary" type="button">Accept</button> <button id="reject" type="button">Reject</button></div>
           <div id="reject-box" hidden>
             <label for="reject-reason">Why reject it?</label>
             <select id="reject-reason">
@@ -137,7 +138,7 @@
         <button id="retry-generation" type="button" hidden>Try again</button>
       </div>
     </div>
-    <div class="buttons"><button id="edit-request" type="button">Edit request</button><button id="play-level" type="button" disabled>Play level</button></div>
+    <div class="buttons"><button id="edit-request" type="button">Edit request</button><button id="play-level" class="primary" type="button" disabled>Play level</button></div>
   </section>
 
   <!-- 08 Gameplay -->
@@ -148,7 +149,7 @@
       <div id="pause-overlay" class="overlay" hidden>
         <h2 id="pause-title">Paused</h2>
         <p id="pause-text"></p>
-        <button id="resume" type="button">Resume</button>
+        <button id="resume" class="primary" type="button">Resume</button>
         <button id="retry" type="button">Retry</button>
         <button id="end-level" type="button">End level</button>
         <button id="leave-play" type="button">Return to hub</button>
@@ -182,11 +183,11 @@
         <label><input type="radio" name="rate-fair" value="yes"> Yes</label> <label><input type="radio" name="rate-fair" value="no"> No</label></p>
       <label for="rating-comment">Comment (optional)</label>
       <input id="rating-comment" maxlength="300" autocomplete="off">
-      <button id="rating-save" type="button">Save rating</button>
+      <button id="rating-save" class="primary" type="button">Save rating</button>
       <span id="rating-status" role="status"></span>
     </fieldset>
     <p class="box center" id="progression">Level 1: Easy -> Level 2: Medium -> Level 3: Hard</p>
-    <div class="buttons"><button id="results-hub" type="button">Return to hub</button><button id="results-replay" type="button">Replay same layout</button><button id="results-next" type="button">Create next level</button></div>
+    <div class="buttons"><button id="results-hub" type="button">Return to hub</button><button id="results-replay" type="button">Replay same layout</button><button id="results-next" class="primary" type="button">Create next level</button></div>
     <details>
       <summary>Session log and quick note</summary>
       <table id="results" class="log">

@@ -51,7 +51,7 @@ function go(name) {
 const NODE_POS = [[20,75],[50,50],[80,25]];
 function renderMap(box,clickable) {
   const lines = [0,1].map(i => '<line x1="' + NODE_POS[i][0] + '%" y1="' + NODE_POS[i][1] + '%" x2="' +
-    NODE_POS[i+1][0] + '%" y2="' + NODE_POS[i+1][1] + '%" stroke="#000"/>').join('');
+    NODE_POS[i+1][0] + '%" y2="' + NODE_POS[i+1][1] + '%" stroke="#2f6f73" stroke-width="3" stroke-dasharray="8 6"/>').join('');
   box.innerHTML = '<svg aria-hidden="true">' + lines + '</svg>';
   TARGETS.forEach((target,i) => {
     const state = stageState(i);
@@ -70,6 +70,14 @@ function renderMap(box,clickable) {
     }
     box.append(node);
   });
+  // The player stands on the level that is up next.
+  const here = TARGETS.findIndex((t,i) => stageState(i) === 'next');
+  if (here >= 0 && SPRITES.hero) {
+    const hero = Object.assign(document.createElement('img'),{className:'hero',src:SPRITES.hero,alt:''});
+    hero.style.left = NODE_POS[here][0] + '%';
+    hero.style.top = 'calc(' + NODE_POS[here][1] + '% - 26px)';
+    box.append(hero);
+  }
 }
 
 // ---------- 01 startup and 02 menu ----------
@@ -199,6 +207,8 @@ function setPreview(state,info={}) {
     invalid:(info.message || 'The reply could not be loaded.') + ' Nothing was repaired.',
     error:info.message || 'No level was returned.'
   }[state] || '';
+  if (['loading','rejected','invalid','error'].includes(state)) el('build-log').replaceChildren();
+  el('build-box').hidden = !el('build-log').children.length;
   el('review-box').hidden = state !== 'review';
   el('regenerate').hidden = state !== 'rejected';
   el('retry-generation').hidden = !['invalid','error'].includes(state);
@@ -362,40 +372,90 @@ el('compare-select-a').addEventListener('change',showComparison);
 el('compare-select-b').addEventListener('change',showComparison);
 el('compare-back').addEventListener('click',() => go(ui.compareReturn));
 
-// ---------- side view for results and comparison, drawn like the wireframes ----------
+// ---------- side view for results and comparison, drawn with the game's sprites ----------
+const SPRITES = {};
+// Same colours as the Phaser scene: Phaser's tint multiplies the image by a colour, so this does too.
+function tinted(img,colour) {
+  const c = document.createElement('canvas');
+  c.width = img.width; c.height = img.height;
+  const g = c.getContext('2d');
+  g.drawImage(img,0,0);
+  g.globalCompositeOperation = 'multiply';
+  g.fillStyle = colour;
+  g.fillRect(0,0,c.width,c.height);
+  g.globalCompositeOperation = 'destination-in';
+  g.drawImage(img,0,0);
+  return c;
+}
+const spritesReady = Promise.all([['player','#4ca9bf'],['brick','#526c7a'],['door','#ffd89d']].map(([name,colour]) =>
+  new Promise(done => {
+    const img = new Image();
+    img.onload = () => { SPRITES[name] = tinted(img,colour); done(); };
+    img.onerror = done;
+    img.src = 'assets/' + name + '.png';
+  }))).then(() => {
+  if (SPRITES.player) SPRITES.hero = SPRITES.player.toDataURL();
+  if (['menu','hub'].includes(ui.screen)) RENDER[ui.screen]();
+});
+
 function drawLayout(canvas,layout) {
   const rules = study.config?.rules;
   if (!rules || !layout) return;
+  if (!SPRITES.brick) { spritesReady.then(() => SPRITES.brick && drawLayout(canvas,layout)); return; }
   const g = canvas.getContext('2d');
   const ground = rules.world.ground_y;
-  const box = (x,y,w,h,fill) => { g.fillStyle = fill; g.fillRect(x,y,w,h); g.strokeRect(x,y,w,h); };
-  g.fillStyle = '#fff';
-  g.fillRect(0,0,960,540);
-  g.strokeStyle = '#000';
-  g.lineWidth = 3;
-  box(0,ground,960,540-ground,'#ddd');
-  for (const p of layout.platforms) box(p.x-p.width/2,p.y-p.height/2,p.width,p.height,'#ddd');
-  for (const strip of layout.lava) box(strip.x-strip.width/2,ground-14,strip.width,14,'#e4572e');
-  const door = {...rules.exit, y:layout.exit_y ?? rules.exit.y};
-  if (door.y+door.height/2 < ground) box(door.x-64,door.y+door.height/2,128,16,'#ddd');
-  if (layout.rising_lava?.enabled) {
-    const ledge = rules.rising_lava.start_ledge;
-    box(ledge.x-ledge.width/2,ledge.top,ledge.width,16,'#ddd');
-    const top = ground-layout.rising_lava.max_height;
-    g.setLineDash([14,10]);
-    g.beginPath(); g.moveTo(0,top); g.lineTo(960,top); g.stroke();
-    g.setLineDash([]);
+  const circle = (x,y,r) => { g.beginPath(); g.arc(x,y,r,0,Math.PI*2); g.fill(); };
+  // A brick block with the teal cap, like addSolid() in game.js (x and y are the centre).
+  const bricks = (x,y,w,h) => {
+    g.save();
+    g.translate(x-w/2,y-h/2);
+    g.fillStyle = g.createPattern(SPRITES.brick,'repeat');
+    g.fillRect(0,0,w,h);
+    g.fillStyle = '#73d2b4';
+    g.fillRect(0,0,w,4);
+    g.restore();
+  };
+  // Sky, hills and clouds from paintBackground()
+  g.fillStyle = '#ddecdf'; g.fillRect(0,0,960,540);
+  g.fillStyle = '#c9dfd1'; circle(130,390,160); circle(470,430,230); circle(820,390,190);
+  g.fillStyle = '#eaf3e6'; g.fillRect(110,105,150,24); g.fillRect(615,135,170,24);
+  g.fillStyle = '#aacbbc'; g.fillRect(0,425,960,35);
+  bricks(480,500,960,80);
+  for (const p of layout.platforms) bricks(p.x,p.y,p.width,p.height);
+  for (const strip of layout.lava) {
+    g.fillStyle = '#e6a24c'; g.fillRect(strip.x-strip.width/2-2,444,strip.width+4,18);
+    g.fillStyle = '#f16c45'; g.fillRect(strip.x-strip.width/2,446,strip.width,14);
+    g.fillStyle = '#ffd578'; g.fillRect(strip.x-strip.width/2,447,strip.width,3);
   }
-  box(door.x-door.width/2,door.y-door.height/2,door.width,door.height,'#fff');
-  const player = rules.player, py = player.spawn_y-(layout.rising_lava?.enabled ? 34 : 0);
-  box(player.spawn_x-player.width/2,py-player.height/2,player.width,player.height,'#fff');
-  g.fillStyle = '#000';
-  g.font = '24px Arial';
+  const door = {...rules.exit, y:layout.exit_y ?? rules.exit.y};
+  if (door.y+door.height/2 < ground) bricks(door.x,door.y+door.height/2+8,128,16);
+  const flood = layout.rising_lava?.enabled;
+  if (flood) {
+    const ledge = rules.rising_lava.start_ledge;
+    bricks(ledge.x,ledge.top+8,ledge.width,16);
+  }
+  g.fillStyle = 'rgba(137,211,188,.35)';
+  g.fillRect(door.x-door.width/2-6,door.y-door.height/2-6,door.width+12,door.height+12);
+  g.imageSmoothingEnabled = false;
+  if (SPRITES.door) g.drawImage(SPRITES.door,door.x-door.width/2,door.y-door.height/2,door.width,door.height);
+  const py = rules.player.spawn_y-(flood ? 34 : 0);
+  if (SPRITES.player) g.drawImage(SPRITES.player,rules.player.spawn_x-16,py-24,32,48);
+  g.fillStyle = '#345b63';
+  g.font = '16px Arial';
   g.textAlign = 'center';
-  g.fillText('Door',door.x,door.y+8);
-  g.fillText('P',player.spawn_x,py+8);
+  g.fillText('EXIT',door.x,door.y-58);
+  if (flood) {
+    // How high the lava can climb, see-through so the platforms still show.
+    const top = ground-layout.rising_lava.max_height;
+    g.fillStyle = 'rgba(206,69,46,.28)'; g.fillRect(0,top,960,540-top);
+    g.fillStyle = '#ffd875'; g.fillRect(0,top-2,960,4);
+    g.fillStyle = '#883c27'; g.textAlign = 'right';
+    g.fillText('highest the lava rises',940,top-10);
+  }
   g.textAlign = 'left';
-  g.fillText(layout.title + (layout.rising_lava?.enabled ? ' (dashed line: highest lava)' : ''),20,36);
+  g.font = '22px Arial';
+  g.fillStyle = '#345b63';
+  g.fillText(layout.title,26,40);
 }
 
 const RENDER = {menu:renderMenu, hub:renderHub, request:renderRequest, model:renderModel, play:renderPlay,

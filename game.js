@@ -26,7 +26,7 @@ function canPlay() {
   return typeof ui !== 'undefined' && ui.screen === 'play' && !ui.paused &&
     !study.busy && !study.reviewing && !document.hidden;
 }
-// The request sent to the model is built from the user's choices, so the user can see exactly what goes in.
+// The request sent to the model is built from the user's choices.
 function choices() {
   const number = id => el(id).value === '' ? null : Number(el(id).value);
   return {platforms:number('platforms'), lava:number('lava-count'), rising_lava:el('rising').checked,
@@ -46,7 +46,6 @@ function syncForm() {
   // Rising lava needs a raised door, otherwise the lava would cover it.
   if (el('rising').checked) el('door').value = 'high';
   el('door').disabled = el('rising').checked || study.busy;
-  el('request-preview').textContent = el('model-preview').textContent = buildPrompt();
 }
 function asked(c) {
   return [c.platforms === null ? 'any platforms' : plural(c.platforms,'platform'),
@@ -104,23 +103,12 @@ function logRun(run,result) {
   el('results-empty')?.remove();
   study.row = loaded ? row : null;
 }
-async function loadReplays() {
-  const {replays} = await api('/api/replays');
-  // Keep the user's choice when the list refreshes in the background.
-  const chosen = el('replay').value;
-  el('replay').replaceChildren();
-  for (const run of replays) {
-    el('replay').add(new Option(savedDate(run.created_at) + ' · ' + modelLabel(run.model) + ' · ' + run.title,run.id));
-  }
-  if (replays.some(run => run.id === chosen)) el('replay').value = chosen;
-  el('replay-box').hidden = !replays.length;
-}
 function setBusy(busy) {
   study.busy = busy;
-  for (const id of ['restart','connect','forget-key','request','api-key','replay','replay-load','platforms','lava-count',
+  for (const id of ['restart','connect','forget-key','request','api-key','platforms','lava-count',
     'rising','tricks','accept','reject','reject-confirm','regenerate','retry-generation','rating-save','surprise',
-    'hub-practice','results-replay']) el(id).disabled = busy;
-  for (const input of document.querySelectorAll('input[name="difficulty"],input[name="model"]:not([data-unavailable])')) input.disabled = busy;
+    'results-replay']) el(id).disabled = busy;
+  for (const input of document.querySelectorAll('input[name="difficulty"],input[name="model"]')) input.disabled = busy;
   el('door').disabled = busy || el('rising').checked;
   el('generate').disabled = busy || !study.config?.configured;
   el('generate').textContent = busy ? 'Generating…' : 'Generate level';
@@ -454,7 +442,6 @@ async function generateLevel(feedback='') {
     logRun(run,run.status === 'valid' ? 'Passed checks'
       : run.status === 'api_error' ? 'API error' : 'Rejected: ' + (run.validation_errors || []).join(' '));
     if (run.status === 'valid') {
-      loadReplays().catch(() => {});
       el('note-result').textContent = modelNote + describeLayout(run.layout) + (limitations ? '\n' + limitations : '');
       startReview(run,picked);
       tell('Level generated. Check it, then accept or reject it. ' + limitations);
@@ -593,8 +580,6 @@ function showConnection() {
   const config = study.config;
   el('connection-status').textContent = connectionText(config);
   el('provider-name').textContent = config.provider_name;
-  el('connection-chip').textContent = config.provider_name + (config.configured ? ' · connected' : ' · no key');
-  el('connection-chip').dataset.state = config.configured ? 'on' : 'off';
   el('not-configured').hidden = config.configured;
   el('generate').disabled = study.busy || !config.configured;
 }
@@ -663,7 +648,6 @@ game.events.once('ready',() => {
     startRun({id:'baseline',layout:config.baseline},'practice');
     setBusy(false);
     showConnection();
-    loadReplays().catch(() => { el('replay-box').hidden = true; });
     onConfigReady();
     tell(config.configured ? 'Ready.' : 'No API key saved yet. Add one in Settings to generate levels.');
   }).catch(error => tell(error.message,true));

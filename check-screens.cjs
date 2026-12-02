@@ -43,7 +43,8 @@ const BASE = 'http://127.0.0.1:8872/';
     assert.ok(await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize)) > base);
     await page.locator('input[name="text-size"][value="normal"]').check();
     assert.match(await page.locator('#screen-settings').innerText(),/Sound\s*Not available/);
-    assert.equal(await page.locator('#screen-settings input[type="checkbox"]').count(),0);
+    // The only checkbox is blind play, which works; there is no sound toggle.
+    assert.deepEqual(await page.locator('#screen-settings input[type="checkbox"]').evaluateAll(boxes => boxes.map(box => box.id)),['blind']);
     await page.locator('#api-key').fill('sk-ant-should-never-be-stored');
     assert.ok(!(await page.evaluate(() => JSON.stringify(localStorage))).includes('sk-ant'));
     await page.locator('#api-key').fill('');

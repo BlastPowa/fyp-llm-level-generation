@@ -479,7 +479,7 @@ function renderResults() {
   }
   el('next-note').textContent = !c ? 'No game in progress. Start a new game from the menu to build levels in order.'
     : i < 0 ? 'All three levels are complete.'
-    : 'Next: level ' + (i+1) + ', asking for a ' + c.stages[i].target + ' level in the same world and rules. The target is a request, not a measured difficulty.';
+    : 'Next: level ' + (i+1) + ', asking for ' + (c.stages[i].target === 'easy' ? 'an ' : 'a ') + c.stages[i].target + ' level in the same world and rules. The target is a request, not a measured difficulty.';
   el('results-next').disabled = !c || i < 0;
   el('results-next').textContent = c && i >= 0 && c.stages[i].run && !c.stages[i].done ? 'Create a different level ' + (i+1) : 'Create next level';
 }

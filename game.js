@@ -203,13 +203,14 @@ class Gameplay extends Phaser.Scene {
       this.trickPlatforms = candidates.slice(0,this.trickRandom.between(1,Math.min(2,candidates.length) || 1));
     }
     layout.lava.forEach((strip,i) => {
-      const lava = this.add.rectangle(strip.x,453,strip.width,14,0xf16c45).setStrokeStyle(2,0xe6a24c);
+      // The deadly area is the same 14 px band as before; only the drawing is a pool.
+      const lava = this.add.rectangle(strip.x,453,strip.width,14,0xf16c45,0);
       this.physics.add.existing(lava,true);
       lava.setName('lava-' + (i+1));
       this.namedObjects.set(lava.name,lava);
       this.hazards.add(lava);
-      const glow = this.add.rectangle(strip.x,448,strip.width,3,0xffd578);
-      this.pieces.push({text:'lava ' + (i+1) + ': x ' + strip.x + ', width ' + strip.width, x:strip.x, y:500, objects:[lava,glow]});
+      const pool = this.paintPool(strip.x,strip.width);
+      this.pieces.push({text:'lava ' + (i+1) + ': x ' + strip.x + ', width ' + strip.width, x:strip.x, y:530, objects:[lava,pool]});
     });
     const door = {...rules.exit,y:layout.exit_y ?? rules.exit.y};
     if (this.flood?.enabled) {
@@ -229,8 +230,9 @@ class Gameplay extends Phaser.Scene {
     this.namedObjects.set('door',this.exit);
     doorParts.push(this.exit,this.add.text(door.x,door.y-62,'EXIT',{fontFamily:'Arial',fontSize:'12px',color:'#345b63'}).setOrigin(.5));
     this.pieces.push({text:'door: y ' + door.y + (doorParts.length > 4 ? ' (on a ledge)' : ''), x:door.x, y:door.y-72, objects:doorParts});
-    this.player = this.physics.add.sprite(rules.player.spawn_x,
-      rules.player.spawn_y-(this.flood?.enabled ? 34 : 0),'player').setTint(0x4ca9bf).setDepth(5);
+    // The 48 px sprite is placed with its feet on the ground, or on the start ledge when the lava rises.
+    const floor = this.flood?.enabled ? rules.rising_lava.start_ledge.top : rules.world.ground_y;
+    this.player = this.physics.add.sprite(rules.player.spawn_x,floor-24,'player').setTint(0x4ca9bf).setDepth(5);
     this.player.setName('player').setCollideWorldBounds(true);
     this.player.body.setSize(rules.player.width,rules.player.height).setOffset(5,4);
     this.namedObjects.set('player',this.player);
@@ -271,14 +273,7 @@ class Gameplay extends Phaser.Scene {
     this.labels = [];
     for (const piece of this.pieces) for (const object of piece.objects) { object.fullAlpha = object.alpha; object.setAlpha(0); }
     this.pieces.forEach((piece,i) => this.time.delayedCall(400+i*380,() => {
-      for (const object of piece.objects) {
-        object.setAlpha(object.fullAlpha);
-        // A small pop, so each piece is seen arriving.
-        if (object.setScale && object !== this.floodGraphics) {
-          object.setScale(.6);
-          this.tweens.add({targets:object,scale:1,duration:220,ease:'Back.Out'});
-        }
-      }
+      for (const object of piece.objects) object.setAlpha(object.fullAlpha);
       const label = this.add.text(piece.x,piece.y,piece.text,{
         fontFamily:'Arial',fontSize:'19px',color:'#203e48',backgroundColor:'#fff8df',padding:{x:6,y:3}
       }).setOrigin(.5,1).setDepth(7);
@@ -323,6 +318,21 @@ class Gameplay extends Phaser.Scene {
     const body = this.player.body;
     if (body.bottom >= this.lavaTop && body.top < study.config.rules.world.height &&
         body.right > 0 && body.left < study.config.rules.world.width) this.endLevel('death');
+  }
+
+  // A pool cut into the ground: dark pit edge, deep red lava, bright top and a yellow surface line.
+  paintPool(x,width) {
+    const left = x-width/2, g = this.add.graphics();
+    g.fillStyle(0xffb35c,.25); g.fillRect(left,436,width,18);
+    g.fillStyle(0x2e3f48); g.fillRect(left-3,458,width+6,42);
+    g.fillStyle(0xce452e); g.fillRect(left,454,width,42);
+    g.fillStyle(0xf16c45); g.fillRect(left,454,width,14);
+    g.fillStyle(0xffb35c);
+    g.fillCircle(x-width/4,474,3); g.fillCircle(x+width/5,482,4); g.fillCircle(x,490,2);
+    g.lineStyle(3,0xffd875); g.beginPath();
+    for (let dx=0; dx<=width; dx+=8) g.lineTo(left+dx,454+Math.sin(dx/6)*1.5);
+    g.strokePath();
+    return g;
   }
 
   addSolid(name,x,y,width,height) {
@@ -402,10 +412,7 @@ class Gameplay extends Phaser.Scene {
     this.time.removeAllEvents();
     for (const label of this.labels) label.destroy();
     this.labels = null;
-    for (const piece of this.pieces) for (const object of piece.objects) {
-      object.setAlpha(object.fullAlpha);
-      if (object.setScale && object !== this.floodGraphics) object.setScale(1);
-    }
+    for (const piece of this.pieces) for (const object of piece.objects) object.setAlpha(object.fullAlpha);
   }
   endLevel(outcome) {
     if (this.ended || study.busy || this.paused) return;

@@ -422,10 +422,17 @@ function drawLayout(canvas,layout) {
   g.fillStyle = '#aacbbc'; g.fillRect(0,425,960,35);
   bricks(480,500,960,80);
   for (const p of layout.platforms) bricks(p.x,p.y,p.width,p.height);
-  for (const strip of layout.lava) {
-    g.fillStyle = '#e6a24c'; g.fillRect(strip.x-strip.width/2-2,444,strip.width+4,18);
-    g.fillStyle = '#f16c45'; g.fillRect(strip.x-strip.width/2,446,strip.width,14);
-    g.fillStyle = '#ffd578'; g.fillRect(strip.x-strip.width/2,447,strip.width,3);
+  // Lava pools, drawn as paintPool() in game.js
+  for (const {x,width} of layout.lava) {
+    const left = x-width/2;
+    g.fillStyle = 'rgba(255,179,92,.25)'; g.fillRect(left,436,width,18);
+    g.fillStyle = '#2e3f48'; g.fillRect(left-3,458,width+6,42);
+    g.fillStyle = '#ce452e'; g.fillRect(left,454,width,42);
+    g.fillStyle = '#f16c45'; g.fillRect(left,454,width,14);
+    g.fillStyle = '#ffb35c'; circle(x-width/4,474,3); circle(x+width/5,482,4); circle(x,490,2);
+    g.strokeStyle = '#ffd875'; g.lineWidth = 3; g.beginPath();
+    for (let dx=0; dx<=width; dx+=8) g.lineTo(left+dx,454+Math.sin(dx/6)*1.5);
+    g.stroke();
   }
   const door = {...rules.exit, y:layout.exit_y ?? rules.exit.y};
   if (door.y+door.height/2 < ground) bricks(door.x,door.y+door.height/2+8,128,16);
@@ -438,8 +445,9 @@ function drawLayout(canvas,layout) {
   g.fillRect(door.x-door.width/2-6,door.y-door.height/2-6,door.width+12,door.height+12);
   g.imageSmoothingEnabled = false;
   if (SPRITES.door) g.drawImage(SPRITES.door,door.x-door.width/2,door.y-door.height/2,door.width,door.height);
-  const py = rules.player.spawn_y-(flood ? 34 : 0);
-  if (SPRITES.player) g.drawImage(SPRITES.player,rules.player.spawn_x-16,py-24,32,48);
+  // Feet on the ground, or on the start ledge when the lava rises, as in the game.
+  const floor = flood ? rules.rising_lava.start_ledge.top : ground;
+  if (SPRITES.player) g.drawImage(SPRITES.player,rules.player.spawn_x-16,floor-48,32,48);
   g.fillStyle = '#345b63';
   g.font = '16px Arial';
   g.textAlign = 'center';

@@ -82,6 +82,8 @@
           <dt>Camera</dt><dd>Fixed side view</dd>
           <dt>Sound</dt><dd>Not available. The game has no sound yet.</dd>
         </dl>
+        <h2>Study</h2>
+        <label class="check"><input type="checkbox" id="blind"> Blind play: the model is picked at random and its name stays hidden until the level is rated</label>
       </div>
     </div>
     <div class="nav-row"><button id="settings-back" type="button">Back</button></div>
@@ -123,6 +125,9 @@
     <div class="two-col">
       <div class="card">
         <p class="muted small">Setting: the same side-view world, movement and jump height for every level.</p>
+        <label for="study-request">Request type</label>
+        <select id="study-request"><option value="">Your own request</option></select>
+        <p id="study-note" class="muted small" hidden>Study requests are worded the same for every model, so the results can be compared. Choose “Your own request” to change anything.</p>
         <h2>Challenge</h2>
         <div class="pair">
           <div><label for="platforms">Platforms</label>
@@ -153,7 +158,8 @@
     <h1 tabindex="-1">Choose a model and difficulty</h1>
     <div class="two-col">
       <div class="card">
-        <fieldset class="choice-list"><legend>Model</legend><div id="model-choices"></div></fieldset>
+        <fieldset class="choice-list" id="model-fieldset"><legend>Model</legend><div id="model-choices"></div></fieldset>
+        <p id="blind-note" class="banner" hidden>Blind play is on. The model is picked at random when you press Generate and stays hidden until you rate the level.</p>
         <fieldset class="inline-choice"><legend>Difficulty</legend>
           <label><input type="radio" name="difficulty" value="easy"> Easy</label>
           <label><input type="radio" name="difficulty" value="medium" checked> Medium</label>
@@ -314,7 +320,7 @@
         <div class="compare-body"></div>
       </div>
     </div>
-    <div class="nav-row"><button id="compare-back" type="button">Back</button></div>
+    <div class="nav-row"><button id="compare-back" type="button">Back</button><button id="export-csv" type="button">Download all runs (CSV)</button></div>
   </section>
 </main>
 </body>

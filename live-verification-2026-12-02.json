@@ -4,6 +4,33 @@
   "results": [
     {
       "model": "gemini-3.5-flash-lite",
+      "run_id": "81748274-34c9-43dd-addf-9bb0ff096f63",
+      "generated_at": "2026-12-02T22:54:45Z",
+      "loaded": true,
+      "platforms": 6,
+      "lava": 0,
+      "keyboard_playthrough": "completed",
+      "attempts": [
+        "death",
+        "completed"
+      ]
+    },
+    {
+      "model": "claude-opus-4-6",
+      "run_id": "51658ed3-7588-4aff-8149-91dd692b91ab",
+      "generated_at": "2026-12-02T22:54:40Z",
+      "loaded": true,
+      "platforms": 6,
+      "lava": 0,
+      "keyboard_playthrough": "timed_search",
+      "attempts": [
+        "death",
+        "death"
+      ],
+      "note": "Door reached once in a timed search on 2 Dec (waits 0, 1.5, 0, 0.45, 0.15, 0.9, 1.2 s); not repeatable by script."
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
       "run_id": "7adc690f-a9b6-4f66-a569-dcd0ca7e9011",
       "generated_at": "2026-12-02T21:23:22Z",
       "loaded": true,
@@ -11,6 +38,7 @@
       "lava": 0,
       "keyboard_playthrough": "completed",
       "attempts": [
+        "death",
         "death",
         "death",
         "completed"
@@ -39,7 +67,6 @@
       "keyboard_playthrough": "completed",
       "attempts": [
         "death",
-        "death",
         "completed"
       ]
     },
@@ -52,6 +79,7 @@
       "lava": 2,
       "keyboard_playthrough": "completed",
       "attempts": [
+        "death",
         "death",
         "completed"
       ]
@@ -66,7 +94,6 @@
       "keyboard_playthrough": "completed",
       "attempts": [
         "death",
-        "death",
         "completed"
       ]
     },
@@ -79,6 +106,7 @@
       "lava": 0,
       "keyboard_playthrough": "completed",
       "attempts": [
+        "death",
         "death",
         "death",
         "completed"

@@ -64,14 +64,14 @@ The game is a short journey across ten screens, all around one Phaser canvas:
 
 1. **Start:** the hand-written practice level as a preview, labelled as not made by AI.
 2. **Menu:** New game, Continue (only when there is saved progress), Settings and Compare models.
-3. **Settings:** the encrypted API key, the controls, and a working text size option. There is no sound yet, so the page says so rather than showing a switch.
+3. **Settings:** the encrypted API key, the controls, a working text size option and **Blind play** for the study. There is no sound yet, so the page says so rather than showing a switch.
 4. **Level hub:** three levels with requested targets Easy, Medium and Hard. A level only unlocks when the door of the one before it is reached. Finished levels, the practice level and saved levels can be played again with no API call.
-5. **Level request:** the request form, Surprise me (fills the form from the supported features, no API call) and a preview of the exact text that will be sent.
-6. **Model and difficulty:** the models offered by the running server. Models from the other provider are shown as unavailable.
+5. **Level request:** one of the four fixed study requests or the player's own request, Surprise me (fills the form from the supported features, no API call) and a preview of the exact text that will be sent.
+6. **Model and difficulty:** the models offered by the running server. Models from the other provider are shown as unavailable. With blind play on, the model is picked at random instead.
 7. **Preview:** generating, passed checks, rejected by the checks or no reply. The player accepts or rejects the level. Play is only possible after accepting, and the page says the route has not been tested.
 8. **Gameplay:** Start or Resume is needed before anything moves. Pause (Esc or P) offers Resume, Retry, End level, Settings and Return to hub. Deaths, restarts and play time from the first move are counted, with pauses left out.
 9. **Results:** what happened in play, the level and model, an optional rating, the progress strip and Create next level. The session log and the quick note with **Issue noted** are kept here.
-10. **Compare:** any two saved runs side by side with their request, difficulty, rules, result, reply time, tokens and any real play or rating data. Runs that differ in request, difficulty or rules are labelled as not a controlled comparison. Nothing is scored automatically.
+10. **Compare:** any two saved runs side by side with their request, difficulty, rules, result, reply time, tokens and any real play or rating data. Runs that differ in request, difficulty or rules are labelled as not a controlled comparison. Nothing is scored automatically. **Download all runs (CSV)** saves every run with its play data and rating for analysis.
 
 Progress, the request draft and the text size are kept in the browser on this computer. The API key never is.
 
@@ -91,11 +91,15 @@ A results table under the game records each attempt: time, model, result of the 
 
 ## Study plan
 
-- One shared test game, with the same requests, objects and movement rules for every model.
-- Each request repeated several times, keeping every reply, including failures.
-- Measures: valid replies, requested features present, completion, retries, reply time and cost per usable level.
-- Easy, medium and hard requests compared to see whether levels really get harder.
-- A small pilot first, then the main comparison.
+The player is part of the measurement, not only someone using the game. A model's reply can show that a level loads; only playing it shows whether it is as hard as asked.
+
+- **What is controlled:** four fixed study requests, from easy to hard, worded the same for every model. One of them is the original rising-lava idea. Picking a study request locks the form so the wording cannot drift.
+- **Repeats:** each study request is sent to each model several times, keeping every reply, including failures.
+- **What the model is judged on:** valid replies, requested features present, reply time and cost per usable level.
+- **What the player measures:** accept or reject with a reason, door reached, deaths, restarts, play time, and the rating (difficulty 1 to 5, matched the request, fair).
+- **Blind play:** the model is picked at random and its name stays hidden until the rating is saved, so knowing the model cannot sway the rating.
+- **Analysis:** the CSV download gives one row per run. The main question is whether deaths, play time and rated difficulty rise from easy to hard requests for each model, and whether the levels stay possible to finish.
+- **Who plays:** the developer first, as a pilot and for the benchmark, then a small group of players with blind play on.
 
 ## Results so far
 
@@ -112,7 +116,7 @@ These are single examples, not averages, and they say nothing yet about difficul
 - Run the same prompt set across the chosen models, several times each.
 - Play-test every level for completion and requested difficulty.
 - Repeat the rising-lava request on every model.
-- Run a small player test if time allows.
+- Run a small blind player test with the study requests.
 
 ## Running the prototype
 
@@ -140,12 +144,13 @@ Browser checks use Playwright against an offline fixture server, so they never c
 ```
 python test_server.py --serve-fixture
 node check-screens.cjs
+node check-study.cjs
 node check-prototype.cjs
 node check-rising-lava.cjs
 node check-trick-platforms.cjs
 ```
 
-`check-screens` walks all ten screens: navigation and Back, the kept draft, Surprise me, unavailable models, one request per click, accept and reject, invalid replies and API errors, Start and pause, retry with the same layout, completion only at the door, refresh and Continue, the comparison and replay without any request, and a 390 px wide screen. `check-prototype` covers the session log, lava deaths, typing safety, the quick note and saved-level replay. `check-rising-lava` covers the rise, death and reset, and a full keyboard climb to the door. `check-trick-platforms` checks that platforms move before landing, stay in bounds and repeat the same way on every retry.
+`check-screens` walks all ten screens: navigation and Back, the kept draft, Surprise me, unavailable models, one request per click, accept and reject, invalid replies and API errors, Start and pause, retry with the same layout, completion only at the door, refresh and Continue, the comparison and replay without any request, and a 390 px wide screen. `check-study` covers the study requests locking the form, blind play hiding the model until the rating is saved, and the CSV download. `check-prototype` covers the session log, lava deaths, typing safety, the quick note and saved-level replay. `check-rising-lava` covers the rise, death and reset, and a full keyboard climb to the door. `check-trick-platforms` checks that platforms move before landing, stay in bounds and repeat the same way on every retry.
 
 `node check-live-levels.cjs` replays the saved real replies through the page with the real server running. It makes no API calls and blocks the completed-play record, so the saved runs are not changed. The result is written to `live-verification-YYYY-MM-DD.json`.
 

@@ -9,9 +9,10 @@ import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
 from uuid import uuid4
-from providers import PROVIDERS, MODEL_CHOICES, payload_for, request_claude, text_for, explain_http_error
+from providers import (
+    PROVIDERS, MODEL_CHOICES, KEY_HINTS, TRANSPORTS, provider_for, key_problem, payload_for, text_for, explain_http_error
+)
 from key_store import KeyStore
 from level_testing import (
     VERSION, RULES, RULES_HASH, PRESETS, RISING_DEMO, validate_layout, feature_checks
@@ -92,38 +93,47 @@ def write_json(path, value):
         temporary.unlink(missing_ok=True)
 
 
-def request_openai(payload, key):
-    request = Request("https://api.openai.com/v1/responses", data=json.dumps(payload).encode(),
-                      method="POST", headers={"Authorization": "Bearer " + key, "Content-Type": "application/json"})
-    with urlopen(request, timeout=35) as response:
-        return json.load(response)
-
-
 class GameServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, address, transport=None, log_directory=RUNS, provider="claude", credential_directory=None):
-        if provider not in PROVIDERS:
-            raise ValueError("Choose claude or openai.")
+    def __init__(self, address, transport=None, log_directory=RUNS, credential_directory=None):
         super().__init__(address, GameHandler)
-        self.provider = provider
-        config = PROVIDERS[provider]
-        self.key_store = KeyStore(provider, credential_directory)
-        self.storage_error = ""
-        try:
-            saved = self.key_store.load()
-        except (OSError, ValueError):
-            saved = {}
-            self.storage_error = "The encrypted key could not be read. Save it again in Setup."
-        self.api_key = os.environ.get(config["key_env"], "").strip() or saved.get("key", "")
-        self.model = os.environ.get(config["model_env"], saved.get("model", config["model"]))
-        self.key_saved = bool(saved.get("key")) and self.api_key == saved.get("key")
-        self.transport = transport or (request_claude if provider == "claude" else request_openai)
+        # One key per provider, each in its own encrypted file, so Claude, OpenAI and Gemini can be compared.
+        self.key_stores = {name: KeyStore(name, credential_directory) for name in PROVIDERS}
+        self.api_keys, self.key_saved, self.storage_errors = {}, {}, {}
+        self.model = PROVIDERS["claude"]["model"]
+        found_model = False
+        for name, config in PROVIDERS.items():
+            self.storage_errors[name] = ""
+            try:
+                saved = self.key_stores[name].load()
+            except (OSError, ValueError):
+                saved = {}
+                self.storage_errors[name] = "The encrypted key could not be read. Save it again."
+            self.api_keys[name] = os.environ.get(config["key_env"], "").strip() or saved.get("key", "")
+            self.key_saved[name] = bool(saved.get("key")) and self.api_keys[name] == saved.get("key")
+            model = os.environ.get(config["model_env"], saved.get("model", ""))
+            if not found_model and self.api_keys[name] and provider_for(model):
+                self.model, found_model = model, True
+        # A test transport replaces every provider; otherwise each provider uses its own adapter.
+        self.transport = transport
         self.log_directory = Path(log_directory)
         self.lock = threading.Lock()
         self.inflight = False
         self.calls = 0
         self.call_limit = 20
+
+    def connection(self):
+        """What the page needs to know about the keys. Never includes a key."""
+        provider = provider_for(self.model)
+        return {"configured": bool(provider and self.api_keys.get(provider)), "model": self.model,
+                "provider": provider, "provider_name": PROVIDERS[provider]["name"] if provider else "",
+                "key_saved": bool(provider and self.key_saved[provider]),
+                "providers": [{"id": name, "name": config["name"], "configured": bool(self.api_keys[name]),
+                               "key_saved": self.key_saved[name], "storage_error": self.storage_errors[name],
+                               "key_hint": KEY_HINTS[name]} for name, config in PROVIDERS.items()],
+                "models": [dict(choice, provider=name, provider_name=PROVIDERS[name]["name"])
+                           for name in PROVIDERS for choice in MODEL_CHOICES[name]]}
 
     def records(self):
         folder = self.log_directory / "generations"
@@ -170,10 +180,7 @@ class GameHandler(SimpleHTTPRequestHandler):
         try:
             if url.path == "/api/status":
                 with self.server.lock:
-                    result = {"configured": bool(self.server.api_key), "model": self.server.model,
-                              "provider": self.server.provider, "provider_name": PROVIDERS[self.server.provider]["name"],
-                              "models": MODEL_CHOICES[self.server.provider],
-                              "key_saved": self.server.key_saved, "storage_error": self.server.storage_error,
+                    result = self.server.connection() | {
                               "calls": self.server.calls, "call_limit": self.server.call_limit, "version": VERSION,
                               "rules": RULES, "rules_hash": RULES_HASH, "presets": PRESETS,
                               "baseline": RISING_DEMO}
@@ -232,7 +239,7 @@ class GameHandler(SimpleHTTPRequestHandler):
             if self.path == "/api/configure":
                 return self.configure(body)
             if self.path == "/api/forget-key":
-                return self.forget_key()
+                return self.forget_key(body)
             if self.path == "/api/generate":
                 return self.generate(body)
             if self.path == "/api/feedback":
@@ -244,46 +251,53 @@ class GameHandler(SimpleHTTPRequestHandler):
             self.send_json(500, {"error": "The study record could not be saved."})
 
     def configure(self, body):
+        """Save a key for one provider and/or remember the chosen model."""
         key, model = body.get("key", ""), body.get("model", "")
-        config = PROVIDERS[self.server.provider]
-        if not isinstance(key, str) or not isinstance(model, str) or not re.fullmatch(config["model_pattern"], model):
-            raise ValueError("Enter a supported " + config["name"] + " model identifier.")
+        if not isinstance(key, str) or not isinstance(model, str) or not provider_for(model):
+            raise ValueError("Choose a supported model.")
+        provider = body.get("provider") or provider_for(model)
+        if provider not in PROVIDERS:
+            raise ValueError("Choose Claude, OpenAI or Gemini.")
         key = key.strip()
-        if key and (not key.startswith(config["key_prefix"]) or len(key) < 20 or any(c.isspace() for c in key)):
-            raise ValueError("Check the " + config["name"] + " API key format.")
+        if key and key_problem(provider, key):
+            raise ValueError(key_problem(provider, key))
         with self.server.lock:
             if self.server.inflight:
                 return self.send_json(409, {"error": "Wait for the current generation."})
             if key:
-                self.server.api_key = key
+                self.server.api_keys[provider] = key
             self.server.model = model
-            configured = bool(self.server.api_key)
-            if configured:
+            if self.server.api_keys[provider]:
+                saved_model = model if provider_for(model) == provider else PROVIDERS[provider]["model"]
                 try:
-                    self.server.key_store.save(self.server.api_key, model)
-                    self.server.key_saved = True
-                    self.server.storage_error = ""
+                    self.server.key_stores[provider].save(self.server.api_keys[provider], saved_model)
+                    self.server.key_saved[provider] = True
+                    self.server.storage_errors[provider] = ""
                 except OSError:
-                    self.server.key_saved = False
-                    self.server.storage_error = "Key works for this session, but the encrypted copy could not be saved."
-        self.send_json(200, {"configured": configured, "model": model,
-                             "key_saved": self.server.key_saved, "storage_error": self.server.storage_error,
-                             "provider": self.server.provider, "provider_name": config["name"]})
+                    self.server.key_saved[provider] = False
+                    self.server.storage_errors[provider] = "Key works for this session, but the encrypted copy could not be saved."
+            result = self.server.connection()
+        self.send_json(200, result)
 
-    def forget_key(self):
+    def forget_key(self, body):
+        provider = body.get("provider")
+        if provider not in PROVIDERS:
+            raise ValueError("Choose Claude, OpenAI or Gemini.")
         with self.server.lock:
             if self.server.inflight:
                 return self.send_json(409, {"error": "Wait for the current generation."})
-            self.server.key_store.clear()
-            self.server.api_key = ""
-            self.server.key_saved = False
-            self.server.storage_error = ""
-        self.send_json(200, {"configured": False, "key_saved": False})
+            self.server.key_stores[provider].clear()
+            self.server.api_keys[provider] = ""
+            self.server.key_saved[provider] = False
+            self.server.storage_errors[provider] = ""
+            result = self.server.connection()
+        self.send_json(200, result)
 
     def generate(self, body):
         prompt, difficulty = body.get("prompt"), body.get("difficulty")
         selected_model = body.get("model", self.server.model)
-        if not isinstance(selected_model, str) or not re.fullmatch(PROVIDERS[self.server.provider]["model_pattern"], selected_model):
+        provider = provider_for(selected_model)
+        if not provider:
             raise ValueError("Choose a supported model.")
         if not isinstance(prompt, str) or not 5 <= len(prompt.strip()) <= 1500:
             raise ValueError("Enter a level request of 5–1500 characters.")
@@ -293,22 +307,23 @@ class GameHandler(SimpleHTTPRequestHandler):
         choices = clean_choices(body.get("choices"))
         preset_id = difficulty if prompt == PRESETS[difficulty]["prompt"] else "custom"
         with self.server.lock:
-            if not self.server.api_key:
-                return self.send_json(503, {"error": "Add your " + PROVIDERS[self.server.provider]["name"] + " API key in Setup."})
+            if not self.server.api_keys.get(provider):
+                return self.send_json(503, {"error": "Add your " + PROVIDERS[provider]["name"] + " API key in Settings."})
             if self.server.inflight:
                 return self.send_json(409, {"error": "A generation is already running."})
             if self.server.calls >= self.server.call_limit:
                 return self.send_json(429, {"error": f"The {self.server.call_limit}-generation server limit is reached."})
-            key, model = self.server.api_key, selected_model
+            key, model = self.server.api_keys[provider], selected_model
             self.server.inflight = True
         record = {"id": str(uuid4()), "version": VERSION, "created_at": timestamp(),
-                  "provider": PROVIDERS[self.server.provider]["name"], "requested_model": model, "prompt": prompt,
+                  "provider": PROVIDERS[provider]["name"], "requested_model": model, "prompt": prompt,
                   "difficulty": difficulty, "preset_id": preset_id, "rules": RULES,
                   "rules_hash": RULES_HASH, "status": "pending", "validation_errors": []}
         if choices is not None:
             record["choices"] = choices
         path = self.server.log_directory / "generations" / (record["id"] + ".json")
-        payload = payload_for(self.server.provider, model, prompt, difficulty)
+        payload = payload_for(provider, model, prompt, difficulty)
+        transport = self.server.transport or TRANSPORTS[provider]
         record["request"] = payload
         started = time.monotonic()
         try:
@@ -316,13 +331,14 @@ class GameHandler(SimpleHTTPRequestHandler):
             with self.server.lock:
                 self.server.calls += 1
             try:
-                response = self.server.transport(payload, key)
+                response = transport(payload, key)
                 record["response"] = response
                 if not isinstance(response, dict):
                     raise ValueError("The API returned an unsupported response.")
-                record["returned_model"] = response.get("model", model)
-                record["usage"] = response.get("usage")
-                record["raw_text"] = text_for(self.server.provider, response)
+                # Gemini names these modelVersion and usageMetadata.
+                record["returned_model"] = response.get("model") or response.get("modelVersion") or model
+                record["usage"] = response.get("usage") or response.get("usageMetadata")
+                record["raw_text"] = text_for(provider, response)
                 layout = json.loads(record["raw_text"])
                 record["validation_errors"] = validate_layout(layout)
                 record["original_layout"] = layout
@@ -334,7 +350,7 @@ class GameHandler(SimpleHTTPRequestHandler):
                     record["feature_checks"] = feature_checks(layout, preset_id)
             except HTTPError as error:
                 record["status"] = "api_error"
-                detail = explain_http_error(self.server.provider, error, key)
+                detail = explain_http_error(provider, error, key)
                 record["error"] = detail.pop("error")
                 record["provider_error"] = detail
             except (URLError, TimeoutError, OSError):
@@ -369,8 +385,8 @@ class GameHandler(SimpleHTTPRequestHandler):
             write_json(path, record)
         self.send_json(200, {"saved": entry})
 
-def serve(port=8871, provider="claude"):
-    server = GameServer(("127.0.0.1", port), provider=provider)
+def serve(port=8871):
+    server = GameServer(("127.0.0.1", port))
     print(f"Play at http://127.0.0.1:{server.server_port}/", flush=True)
     try:
         server.serve_forever()
@@ -383,6 +399,5 @@ def serve(port=8871, provider="claude"):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", type=int, default=8871)
-    parser.add_argument("--provider", choices=tuple(PROVIDERS), default="claude")
     args = parser.parse_args()
-    serve(args.port, args.provider)
+    serve(args.port)

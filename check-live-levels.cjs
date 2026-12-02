@@ -34,7 +34,12 @@ const fs = require('node:fs');
       await page.waitForTimeout(400);
       await page.locator('#resume').click();
       const startX = await page.evaluate(() => game.scene.getScene('Gameplay').player.x);
+      // Hold right and jump at walls and pools. With a running start the first jump is from the spawn.
+      const greedy = async runningStart => {
+      // Give the game a moment after Start so the first jump press is not missed.
+      if (runningStart) await page.waitForTimeout(200);
       await page.keyboard.down('ArrowRight');
+      if (runningStart) { await page.keyboard.down('Space'); await page.waitForTimeout(60); await page.keyboard.up('Space'); }
       const deadline = Date.now()+15000;
       let outcome = 'uncertain';
       while (Date.now() < deadline) {
@@ -42,7 +47,8 @@ const fs = require('node:fs');
           const s = game.scene.getScene('Gameplay');
           return {ended:s.ended,message:s.message.text,wall:s.player.body.blocked.right,
             ground:s.player.body.blocked.down,
-            lava:study.run.layout.lava.some(l => {
+            // A pool is only a danger to a player on the ground, not one standing on a platform above it.
+            lava:s.player.body.bottom >= study.config.rules.world.ground_y-2 && study.run.layout.lava.some(l => {
               const ahead = l.x-l.width/2-s.player.body.right;
               return ahead > 0 && ahead < 52;
             })};
@@ -56,8 +62,19 @@ const fs = require('node:fs');
         await page.waitForTimeout(30);
       }
       await page.keyboard.up('ArrowRight');
+      return outcome;
+      };
+      let outcome = await greedy(false);
       assert.ok(await page.evaluate(() => game.scene.getScene('Gameplay').player.x) > startX+10);
       const attempts = [outcome];
+      if (outcome === 'death') {
+        // Some levels need a running jump from the spawn, e.g. onto a low platform that sits over the first pool.
+        await page.evaluate(run => { startRun(run,'replay'); go('play'); },run);
+        await page.waitForTimeout(400);
+        await page.locator('#resume').click();
+        outcome = await greedy(true);
+        attempts.push(outcome);
+      }
       if (outcome === 'death') {
         // A failed greedy controller is not proof of an impossible level.
         // Use deliberate real key presses, landing on each returned platform.

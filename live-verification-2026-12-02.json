@@ -4,6 +4,19 @@
   "results": [
     {
       "model": "gemini-3.5-flash-lite",
+      "run_id": "0a741004-ca1b-4c84-a804-3afb2bf6b883",
+      "generated_at": "2026-12-02T21:03:28Z",
+      "loaded": true,
+      "platforms": 4,
+      "lava": 2,
+      "keyboard_playthrough": "completed",
+      "attempts": [
+        "death",
+        "completed"
+      ]
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
       "run_id": "ec9fc5c5-2fc7-4e98-83dd-e426b059774d",
       "generated_at": "2026-12-02T20:58:39Z",
       "loaded": true,
@@ -11,6 +24,7 @@
       "lava": 0,
       "keyboard_playthrough": "completed",
       "attempts": [
+        "death",
         "death",
         "completed"
       ]
@@ -24,6 +38,7 @@
       "lava": 0,
       "keyboard_playthrough": "completed",
       "attempts": [
+        "death",
         "death",
         "completed"
       ]

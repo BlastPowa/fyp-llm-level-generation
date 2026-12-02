@@ -60,7 +60,7 @@ The game opens on a hand-written practice level: a staircase of five platforms u
 
 ## Screens
 
-The ten screens follow the 2D wireframes and are kept deliberately plain: black outlines, grey buttons and one Phaser canvas that moves between them.
+The ten screens follow the layout of the 2D wireframes, drawn in the game's own look: the mint sky, slate bricks with teal caps, the door and the player sprite. One Phaser canvas moves between them, and the level map and side views use the same sprites.
 
 1. **Start:** the hand-written practice level as a preview, labelled as not made by AI.
 2. **Menu:** the level map, New game, Continue (only when there is saved progress), Settings and Compare models.
@@ -68,7 +68,7 @@ The ten screens follow the 2D wireframes and are kept deliberately plain: black 
 4. **Level hub:** three levels with targets Easy, Medium and Hard. A level only unlocks when the door of the one before it is reached. A finished level can be played again from the map with no API call.
 5. **Level request:** platforms, lava pits, door height, rising lava, trick platforms and an optional request. Surprise me fills the form without calling the model.
 6. **Model and difficulty:** the models offered by the running server and Easy, Medium or Hard.
-7. **Preview:** the returned level, the checks it passed and the target difficulty. The player accepts or rejects it, and can only play it after accepting.
+7. **Preview:** the returned level is built up in the game one piece at a time (platforms, lava pits, the door, the player start), each labelled with the numbers the model sent and listed under "Built from the reply". The screen also shows the checks it passed and the target difficulty. The player accepts or rejects it, and can only play it after accepting.
 8. **Gameplay:** Start is needed before anything moves. Pause (Esc or P) offers Resume, Retry, End level and Return to hub. Deaths, restarts and play time from the first move are counted.
 9. **Results:** time, deaths, restarts, door reached, the model, an optional rating, the Easy -> Medium -> Hard strip and Create next level. The session log and quick note are under it.
 10. **Compare:** two saved levels side by side with their request, difficulty, result, play and rating. Either can be replayed with no API call.
@@ -77,7 +77,7 @@ Progress and the text size are kept in the browser on this computer. The API key
 
 ## How a level is made
 
-1. **Request (player):** the player picks a model and a difficulty, then fills in the form: number of platforms and lava pits (or let the model choose), door height, rising lava, trick platforms and optional extra notes. A preview under the form shows the exact request text that will be sent. Ticking rising lava forces a high door, so the lava cannot cover it.
+1. **Request (player):** the player picks a model and a difficulty, then fills in the form: number of platforms and lava pits (or let the model choose), door height, rising lava, trick platforms and optional extra notes. Ticking rising lava forces a high door, so the lava cannot cover it.
 2. **Ask model:** the server sends the request, the game rules and the level format to the model.
 3. **Check:** the reply is checked for format, sizes and positions. Anything broken or out of bounds is rejected and never quietly fixed. The current level stays playable.
 4. **Build:** Phaser draws the platforms, lava and door, but the level cannot be played yet.

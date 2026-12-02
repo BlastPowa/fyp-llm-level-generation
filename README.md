@@ -51,10 +51,14 @@ Controls: A / D or arrow keys to move, Space / W / Up to jump, R to restart.
 A level can contain:
 
 - **Platforms:** up to 8 solid platforms.
-- **Lava pits:** up to 4 short pits on the ground.
-- **Rising lava:** the whole floor is lava, and it starts rising the moment the player first moves. The player has to climb the platforms to the door before the lava catches up. The model chooses the speed (2 to 12 pixels per second) and how high it rises (80 to 240 pixels).
+- **Lava pools:** up to 4 short pools in the ground.
+- **Rising lava:** the whole floor is lava, and it starts rising the moment the player first moves. The player has to climb the platforms to the door before the lava catches up. The model chooses the speed (2 to 20 pixels per second) and how high it rises (80 to 240 pixels).
 - **A raised door:** the door can sit high up on a ledge, so the level becomes a climb.
-- **Trick platforms:** one or two platforms move aside just before the player lands on them. They move the same way on every retry of a level, so the player can learn them.
+- **Moving platforms:** up to 4 platforms slide back and forth on their own, side to side or up and down. The model chooses how far (24 to 96 pixels each way) and how fast (30 to 120 pixels per second). A faint track shows each path, a platform carries the player standing on it, and every retry starts them from the same place.
+
+For this first version the main test level is a timed parkour climb: rising lava on, the door on a high ledge and some platforms moving. Harder levels should use faster lava, wider gaps and more or faster moving platforms. The model decides how, within the limits above, and that is what gets measured.
+
+Levels saved under the earlier rules (with trick platforms) no longer pass the checks, so they are listed but cannot be replayed.
 
 The game opens on a hand-written practice level: a staircase of five platforms up to a raised door, with rising lava. It is labelled as practice and is not an AI output.
 
@@ -66,9 +70,9 @@ The ten screens follow the layout of the 2D wireframes, drawn in the game's own 
 2. **Menu:** the level map, New game, Continue (only when there is saved progress), Settings and Compare models.
 3. **Settings:** the controls, sound (off, as the game has no sound yet), text size, a fixed side-view camera and the encrypted API key.
 4. **Level hub:** three levels with targets Easy, Medium and Hard. A level only unlocks when the door of the one before it is reached. A finished level can be played again from the map with no API call.
-5. **Level request:** platforms, lava pits, door height, rising lava, trick platforms and an optional request. Surprise me fills the form without calling the model.
+5. **Level request:** platforms, lava pools, door height, rising lava (ticked by default), moving platforms and an optional request. Surprise me fills the form without calling the model.
 6. **Model and difficulty:** the models offered by the running server and Easy, Medium or Hard.
-7. **Preview:** the returned level is built up in the game one piece at a time (platforms, lava pits, the door, the player start), each labelled with the numbers the model sent and listed under "Built from the reply". The screen also shows the checks it passed and the target difficulty. The player accepts or rejects it, and can only play it after accepting.
+7. **Preview:** the returned level is built up in the game one piece at a time (platforms, lava pits, the door, the player start), each labelled by name and listed under "Built from the reply". The screen also shows the checks it passed and the target difficulty. The player accepts or rejects it, and can only play it after accepting.
 8. **Gameplay:** Start is needed before anything moves. Pause (Esc or P) offers Resume, Retry, End level and Return to hub. Deaths, restarts and play time from the first move are counted.
 9. **Results:** time, deaths, restarts, door reached, the model, an optional rating, the Easy -> Medium -> Hard strip and Create next level. The session log and quick note are under it.
 10. **Compare:** two saved levels side by side with their request, difficulty, result, play and rating. Either can be replayed with no API call.
@@ -77,7 +81,7 @@ Progress and the text size are kept in the browser on this computer. The API key
 
 ## How a level is made
 
-1. **Request (player):** the player picks a model and a difficulty, then fills in the form: number of platforms and lava pits (or let the model choose), door height, rising lava, trick platforms and optional extra notes. Ticking rising lava forces a high door, so the lava cannot cover it.
+1. **Request (player):** the player picks a model and a difficulty, then fills in the form: number of platforms and lava pits (or let the model choose), door height, rising lava, moving platforms and optional extra notes. Ticking rising lava forces a high door, so the lava cannot cover it.
 2. **Ask model:** the server sends the request, the game rules and the level format to the model.
 3. **Check:** the reply is checked for format, sizes and positions. Anything broken or out of bounds is rejected and never quietly fixed. The current level stays playable.
 4. **Build:** Phaser draws the platforms, lava and door, but the level cannot be played yet.
@@ -103,7 +107,9 @@ These are single examples, not averages, and they say nothing yet about difficul
 
 **18 November, first rising-lava request.** The first live request was the original idea for the game: floor lava that rises, with a staircase of platforms up to a higher door. Three OpenAI calls failed with API errors (HTTP 429). A Claude Haiku reply was rejected because the game rules at the time only allowed low platforms. After the rules were changed to allow higher platforms and rising lava, Claude Sonnet 4.6 returned a valid five-platform climb in 3.9 seconds (1,866 input and 140 output tokens). The same day, Haiku and Sonnet each returned a valid easy level with four platforms and one lava pit.
 
-**25 November, current result.** Claude Haiku 4.5 was asked for an easy level with four static platforms and one short lava pit. It passed every check on the first reply in 3.8 seconds (2,034 input and 137 output tokens), and the level was completed with the keyboard.
+**25 November.** Claude Haiku 4.5 was asked for an easy level with four static platforms and one short lava pit. It passed every check on the first reply in 3.8 seconds (2,034 input and 137 output tokens), and the level was completed with the keyboard. It was made under the earlier rules, so it can no longer be replayed.
+
+**2 December, current result.** Under the new rules, Claude Haiku 4.5 was asked for a medium parkour level with five platforms, rising lava and moving platforms. It made two platforms move (one side to side, one up and down), set the lava to 10 pixels per second and put the door on a high ledge. It passed every check on the first reply in 4.5 seconds (2,358 input and 221 output tokens), and the level was completed with the keyboard.
 
 **Lesson so far:** the game rules decide what a model can return. The rising-lava request only worked once the rules allowed it.
 
@@ -142,10 +148,10 @@ python test_server.py --serve-fixture
 node check-screens.cjs
 node check-prototype.cjs
 node check-rising-lava.cjs
-node check-trick-platforms.cjs
+node check-moving-platforms.cjs
 ```
 
-`check-screens` walks all ten screens: navigation and Back, Surprise me, the model list, one request per click, accept and reject, invalid replies and API errors, Start and pause, retry with the same layout, completion only at the door, refresh and Continue, the comparison and replay without any request, and a 390 px wide screen. `check-prototype` covers the session log, lava deaths, typing safety, the quick note and saved-level replay. `check-rising-lava` covers the rise, death and reset, and a full keyboard climb to the door. `check-trick-platforms` checks that platforms move before landing, stay in bounds and repeat the same way on every retry.
+`check-screens` walks all ten screens: navigation and Back, Surprise me, the model list, one request per click, accept and reject, invalid replies and API errors, Start and pause, retry with the same layout, completion only at the door, refresh and Continue, the comparison and replay without any request, and a 390 px wide screen. `check-prototype` covers the session log, lava deaths, typing safety, the quick note and saved-level replay. `check-rising-lava` covers the rise, death and reset, and a full keyboard climb to the door. `check-moving-platforms` checks that moving platforms slide both ways inside their path, carry the player and start again from the same place on retry.
 
 `node check-live-levels.cjs` replays the saved real replies through the page with the real server running. It makes no API calls and blocks the completed-play record, so the saved runs are not changed. The result is written to `live-verification-YYYY-MM-DD.json`.
 

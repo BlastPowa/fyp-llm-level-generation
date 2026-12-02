@@ -24,7 +24,6 @@ const BASE = 'http://127.0.0.1:8872/';
     // 01 Startup: practice preview, honestly labelled, frozen.
     assert.equal(await screen(),'startup');
     assert.equal(await canvases(),1);
-    assert.match(await page.locator('#startup-note').innerText(),/hand-written/);
     const x0 = await playerX();
     await page.keyboard.down('d'); await page.waitForTimeout(250); await page.keyboard.up('d');
     assert.equal(await playerX(),x0,'The startup preview must not be playable');

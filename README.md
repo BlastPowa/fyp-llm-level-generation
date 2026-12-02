@@ -60,13 +60,13 @@ For this first version the main test level is a timed parkour climb: rising lava
 
 Levels saved under the earlier rules (with trick platforms) no longer pass the checks, so they are listed but cannot be replayed.
 
-The game opens on a hand-written practice level: a staircase of five platforms up to a raised door, with rising lava. It is labelled as practice and is not an AI output.
+The game opens on a hand-written practice level: a staircase of five platforms up to a raised door, with rising lava. It is not an AI output.
 
 ## Screens
 
 The ten screens follow the layout of the 2D wireframes, drawn in the game's own look: the mint sky, slate bricks with teal caps, the door and the player sprite. One Phaser canvas moves between them, and the level map and side views use the same sprites.
 
-1. **Start:** the hand-written practice level as a preview, labelled as not made by AI.
+1. **Start:** the hand-written practice level as a preview.
 2. **Menu:** the level map, New game, Continue (only when there is saved progress), Settings and Compare models.
 3. **Settings:** the controls, sound (off, as the game has no sound yet), text size, a fixed side-view camera and the encrypted API key.
 4. **Level hub:** three levels with targets Easy, Medium and Hard. A level only unlocks when the door of the one before it is reached. A finished level can be played again from the map with no API call.

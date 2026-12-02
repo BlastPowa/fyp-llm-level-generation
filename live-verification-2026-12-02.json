@@ -3,6 +3,19 @@
   "new_api_calls": 0,
   "results": [
     {
+      "model": "gemini-3.5-flash-lite",
+      "run_id": "ec9fc5c5-2fc7-4e98-83dd-e426b059774d",
+      "generated_at": "2026-12-02T20:58:39Z",
+      "loaded": true,
+      "platforms": 5,
+      "lava": 0,
+      "keyboard_playthrough": "completed",
+      "attempts": [
+        "death",
+        "completed"
+      ]
+    },
+    {
       "model": "claude-haiku-4-5-20251001",
       "run_id": "ac7c7d71-c7f8-43cd-86ef-2a03f24fd9f3",
       "generated_at": "2026-12-02T17:34:43Z",

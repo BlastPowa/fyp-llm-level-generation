@@ -1,4 +1,4 @@
-// Replay real saved Claude responses. This check makes NO generation calls and writes nothing:
+// Replay real saved Claude and Gemini responses. This check makes NO generation calls and writes nothing:
 // the completed-play record the game sends at the door is blocked, so the research records stay untouched.
 const {chromium} = require(process.env.PLAYWRIGHT_PACKAGE || 'playwright');
 const assert = require('node:assert/strict');
@@ -21,8 +21,9 @@ const fs = require('node:fs');
     for (const row of replays) {
       const model = row.model;
       const run = (await (await page.request.get('http://127.0.0.1:8871/api/replay/' + row.id)).json()).run;
-      assert.equal(run.provider,'Claude');
-      assert.equal(run.response.model,model);
+      assert.ok(['Claude','Gemini'].includes(run.provider));
+      // Gemini names the returned model modelVersion.
+      assert.equal(run.response.model || run.response.modelVersion,model);
       // Load it the way the demo does: from the comparison screen, then Start.
       await page.evaluate(() => { ui.compareReturn = 'menu'; go('compare'); });
       await page.waitForFunction(id => ui.runs.some(run => run.id === id),row.id);

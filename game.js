@@ -181,7 +181,13 @@ class Gameplay extends Phaser.Scene {
     this.solids = this.physics.add.staticGroup();
     this.hazards = this.physics.add.staticGroup();
     this.addSolid('ground',480,500,960,80);
-    layout.platforms.forEach((box,i) => this.addSolid('platform-' + (i+1),box.x,box.y,box.width,box.height));
+    // Each piece of the reply and the objects made from it, so the preview can show the level being built.
+    this.pieces = [];
+    layout.platforms.forEach((box,i) => {
+      const block = this.addSolid('platform-' + (i+1),box.x,box.y,box.width,box.height);
+      this.pieces.push({text:'platform ' + (i+1) + ': x ' + box.x + ', y ' + box.y + ', ' + box.width + ' × ' + box.height,
+        x:box.x, y:box.y-box.height/2-6, objects:[block,block.cap]});
+    });
     this.trickMoves = 0;
     // Seeded from the layout: the same level always picks the same trick platforms and the same dodges,
     // so a player can learn it across retries.
@@ -202,23 +208,27 @@ class Gameplay extends Phaser.Scene {
       lava.setName('lava-' + (i+1));
       this.namedObjects.set(lava.name,lava);
       this.hazards.add(lava);
-      this.add.rectangle(strip.x,448,strip.width,3,0xffd578);
+      const glow = this.add.rectangle(strip.x,448,strip.width,3,0xffd578);
+      this.pieces.push({text:'lava ' + (i+1) + ': x ' + strip.x + ', width ' + strip.width, x:strip.x, y:500, objects:[lava,glow]});
     });
     const door = {...rules.exit,y:layout.exit_y ?? rules.exit.y};
     if (this.flood?.enabled) {
       const ledge = rules.rising_lava.start_ledge;
       this.addSolid('start-ledge',ledge.x,ledge.top+8,ledge.width,16);
     }
+    const doorParts = [];
     if (door.y+door.height/2 < rules.world.ground_y) {
-      this.addSolid('exit-ledge',door.x,door.y+door.height/2+8,128,16);
+      const ledge = this.addSolid('exit-ledge',door.x,door.y+door.height/2+8,128,16);
+      doorParts.push(ledge,ledge.cap);
     }
-    this.add.rectangle(door.x,door.y,door.width+12,door.height+12,0x89d3bc).setAlpha(.35);
+    doorParts.push(this.add.rectangle(door.x,door.y,door.width+12,door.height+12,0x89d3bc).setAlpha(.35));
     this.exit = this.add.image(door.x,door.y,'door').setDisplaySize(door.width,door.height).setTint(0xffd89d).setDepth(4);
     this.physics.add.existing(this.exit,true);
     this.exit.body.setSize(door.width,door.height);
     this.exit.setName('door');
     this.namedObjects.set('door',this.exit);
-    this.add.text(door.x,door.y-62,'EXIT',{fontFamily:'Arial',fontSize:'12px',color:'#345b63'}).setOrigin(.5);
+    doorParts.push(this.exit,this.add.text(door.x,door.y-62,'EXIT',{fontFamily:'Arial',fontSize:'12px',color:'#345b63'}).setOrigin(.5));
+    this.pieces.push({text:'door: y ' + door.y + (doorParts.length > 4 ? ' (on a ledge)' : ''), x:door.x, y:door.y-72, objects:doorParts});
     this.player = this.physics.add.sprite(rules.player.spawn_x,
       rules.player.spawn_y-(this.flood?.enabled ? 34 : 0),'player').setTint(0x4ca9bf).setDepth(5);
     this.player.setName('player').setCollideWorldBounds(true);
@@ -230,7 +240,11 @@ class Gameplay extends Phaser.Scene {
         fontFamily:'Arial',fontSize:'14px',color:'#883c27',backgroundColor:'#fff1da',padding:{x:8,y:5}
       }).setOrigin(1,0).setDepth(6);
       this.paintFlood();
+      const start = this.namedObjects.get('start-ledge');
+      this.pieces.push({text:'rising lava: ' + this.flood.speed + ' px/s, up to ' + this.flood.max_height + ' px',
+        x:480, y:rules.world.ground_y-8, objects:[this.floodGraphics,this.floodLabel,start,start.cap]});
     }
+    this.pieces.push({text:'player start', x:this.player.x, y:this.player.y+62, objects:[this.player]});
     this.physics.add.collider(this.player,this.solids);
     this.physics.add.overlap(this.player,this.hazards,() => this.endLevel('death'));
     // The door overlap is the only completion signal.
@@ -247,6 +261,32 @@ class Gameplay extends Phaser.Scene {
     this.events.once('shutdown',() => this.input.keyboard.off('keydown-R',this.handleRestart));
     // A level that loads on a hidden screen, or before Start is pressed, stays frozen.
     if (!canPlay()) this.pausePlay();
+    // A newly returned level is built up piece by piece on the preview, once.
+    if (ui.screen === 'preview' && study.reviewing && study.builtRun !== study.run.id) this.buildLevel();
+  }
+
+  buildLevel() {
+    study.builtRun = study.run.id;
+    el('build-log').replaceChildren();
+    this.labels = [];
+    for (const piece of this.pieces) for (const object of piece.objects) { object.fullAlpha = object.alpha; object.setAlpha(0); }
+    this.pieces.forEach((piece,i) => this.time.delayedCall(400+i*380,() => {
+      for (const object of piece.objects) {
+        object.setAlpha(object.fullAlpha);
+        // A small pop, so each piece is seen arriving.
+        if (object.setScale && object !== this.floodGraphics) {
+          object.setScale(.6);
+          this.tweens.add({targets:object,scale:1,duration:220,ease:'Back.Out'});
+        }
+      }
+      const label = this.add.text(piece.x,piece.y,piece.text,{
+        fontFamily:'Arial',fontSize:'19px',color:'#203e48',backgroundColor:'#fff8df',padding:{x:6,y:3}
+      }).setOrigin(.5,1).setDepth(7);
+      label.setX(Phaser.Math.Clamp(piece.x,label.width/2+4,956-label.width/2));
+      this.labels.push(label);
+      el('build-log').append(Object.assign(document.createElement('li'),{textContent:piece.text}));
+      el('build-box').hidden = false;
+    }));
   }
 
   paintFlood() {
@@ -353,8 +393,19 @@ class Gameplay extends Phaser.Scene {
   }
   resumePlay() {
     if (!canPlay()) return;
+    this.finishBuild();
     this.paused = false;
     if (!this.ended) { this.physics.resume(); this.tweens.resumeAll(); }
+  }
+  finishBuild() {
+    if (!this.labels) return;
+    this.time.removeAllEvents();
+    for (const label of this.labels) label.destroy();
+    this.labels = null;
+    for (const piece of this.pieces) for (const object of piece.objects) {
+      object.setAlpha(object.fullAlpha);
+      if (object.setScale && object !== this.floodGraphics) object.setScale(1);
+    }
   }
   endLevel(outcome) {
     if (this.ended || study.busy || this.paused) return;
@@ -427,6 +478,7 @@ async function generateLevel(feedback='') {
   study.lastFeedback = feedback;
   setBusy(true);
   scene()?.pausePlay();
+  if (scene()?.message && !scene().ended) scene().message.setText('Waiting for ' + modelLabel(model) + '…').setVisible(true);
   setPreview('loading',{model,difficulty:level});
   el('note-prompt').textContent = prompt;
   el('note-result').textContent = 'Waiting for ' + study.config.provider_name + '…';
@@ -464,6 +516,7 @@ async function generateLevel(feedback='') {
     el('note-result').textContent = message;
   } finally {
     setBusy(false);
+    if (scene()?.message && !scene().ended) scene().message.setVisible(false);
     if (scene()?.restartAfterGeneration) scene().restartLevel();
     else scene()?.resumePlay();
     syncForm();

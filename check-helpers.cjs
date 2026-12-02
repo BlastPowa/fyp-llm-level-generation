@@ -8,7 +8,7 @@ async function newRequest(page) {
   await page.locator('#start').click();
   await page.locator('#new-game').click();
   if (await page.locator('#new-game-confirm').isVisible()) await page.locator('#new-game-yes').click();
-  for (const id of ['#rising','#tricks']) await page.locator(id).uncheck();
+  for (const id of ['#rising','#moving']) await page.locator(id).uncheck();
   await page.locator('#platforms').selectOption('');
   await page.locator('#lava-count').selectOption('');
   await page.locator('#door').selectOption('normal');

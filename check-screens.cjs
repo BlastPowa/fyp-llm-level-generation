@@ -60,7 +60,7 @@ const BASE = 'http://127.0.0.1:8872/';
     assert.ok((await page.locator('#request').inputValue()).length > 0);
     await page.locator('#platforms').selectOption('2');
     await page.locator('#lava-count').selectOption('1');
-    await page.locator('#rising').uncheck(); await page.locator('#tricks').uncheck();
+    await page.locator('#rising').uncheck(); await page.locator('#moving').uncheck();
     await page.locator('#door').selectOption('normal');
     await page.locator('#request').fill('Create two platforms and a short lava pit');
     await shot('05-request');
@@ -161,11 +161,9 @@ const BASE = 'http://127.0.0.1:8872/';
     await page.waitForTimeout(300);
     assert.equal(await page.evaluate(() => study.session.seconds),timePaused,'Play time stops while paused');
     await page.locator('#resume').click();
-    // Retry: same layout, same seeded tricks, position reset.
-    const seed = await page.evaluate(() => game.scene.getScene('Gameplay').trickSeed);
+    // Retry: same layout, position reset.
     await page.locator('#restart').click();
     await page.waitForFunction(() => game.scene.getScene('Gameplay').player?.x === study.config.rules.player.spawn_x);
-    assert.equal(await page.evaluate(() => game.scene.getScene('Gameplay').trickSeed),seed);
     assert.deepEqual(await page.evaluate(() => study.run.layout),accepted.layout);
     assert.equal(await page.locator('#hud-restarts').innerText(),'1');
     // A death is counted and restarts the same level.

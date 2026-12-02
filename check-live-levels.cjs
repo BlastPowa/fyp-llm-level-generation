@@ -60,25 +60,38 @@ const fs = require('node:fs');
       if (outcome === 'death') {
         // A failed greedy controller is not proof of an impossible level.
         // Use deliberate real key presses, landing on each returned platform.
+        const study_rules = await page.evaluate(() => study.config.rules);
         await page.evaluate(run => { startRun(run,'replay'); go('play'); },run);
         await page.waitForTimeout(400);
         await page.locator('#resume').click();
         await page.keyboard.down('ArrowRight');
-        const approach = run.layout.platforms[0].x-run.layout.platforms[0].width/2-16;
+        // With rising lava the floor is deadly, so the first jump is from the end of the start ledge.
+        const ledge = study_rules.rising_lava.start_ledge;
+        const approach = run.layout.rising_lava.enabled ? ledge.x+ledge.width/2-30
+          : run.layout.platforms[0].x-run.layout.platforms[0].width/2-16;
         await page.waitForFunction(x => game.scene.getScene('Gameplay').player.x >= x,approach);
         await page.keyboard.up('ArrowRight');
         await page.waitForFunction(() => game.scene.getScene('Gameplay').player.body.blocked.down);
-        for (const platform of run.layout.platforms) {
+        for (let i=1; i<=run.layout.platforms.length; i++) {
+          // A moving platform is jumped to when it is back at its centre (side to side) or near its lowest point (up and down).
+          await page.waitForFunction(name => {
+            const m = game.scene.getScene('Gameplay').namedObjects.get(name), move = m.move;
+            if (!move) return true;
+            return move.axis === 'x' ? Math.abs(m.x-move.home) < 10 : m.y > move.home+move.distance-12;
+          },'platform-' + i,{timeout:8000});
           await page.keyboard.down('Space');
           await page.keyboard.down('ArrowRight');
           await page.waitForTimeout(90);
           await page.keyboard.up('Space');
-          await page.waitForFunction(x => game.scene.getScene('Gameplay').player.x >= x-3,platform.x,{timeout:2000});
-          await page.keyboard.up('ArrowRight');
-          await page.waitForFunction(y => {
+          await page.waitForFunction(name => {
             const s = game.scene.getScene('Gameplay');
-            return s.player.body.blocked.down && Math.abs(s.player.body.bottom-y) < 3;
-          },platform.y-platform.height/2,{timeout:2000});
+            return s.player.x >= s.namedObjects.get(name).x-3;
+          },'platform-' + i,{timeout:2000});
+          await page.keyboard.up('ArrowRight');
+          await page.waitForFunction(name => {
+            const s = game.scene.getScene('Gameplay'), m = s.namedObjects.get(name);
+            return (s.player.body.blocked.down || s.player.body.touching.down) && Math.abs(s.player.body.bottom-(m.y-m.height/2)) < 4;
+          },'platform-' + i,{timeout:2000});
         }
         await page.keyboard.down('ArrowRight');
         await page.waitForFunction(() => game.scene.getScene('Gameplay').message.text === 'Door reached!',null,{timeout:4000});

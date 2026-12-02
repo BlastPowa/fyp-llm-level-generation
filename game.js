@@ -178,6 +178,7 @@ class Gameplay extends Phaser.Scene {
     this.restartAfterGeneration = false;
     this.paused = false;
     this.moved = false;
+    this.lastGround = -Infinity;
     this.floodElapsed = 0;
     this.floodStarted = false;
     this.flood = study.run.layout.rising_lava;
@@ -460,7 +461,14 @@ class Gameplay extends Phaser.Scene {
     }
     this.player.setVelocityX(left === right ? 0 : (left ? -1 : 1)*study.config.rules.player.speed);
     if (left !== right) this.player.setFlipX(left);
-    if (jump && this.player.body.blocked.down) this.player.setVelocityY(study.config.rules.player.jump_velocity);
+    // Standing on a moving platform only counts as touching it, not blocked, so both count as ground.
+    // A short grace time lets the player jump off a platform that is moving down and briefly drops away.
+    const body = this.player.body;
+    if (body.blocked.down || body.touching.down) this.lastGround = time;
+    if (jump && time-(this.lastGround ?? -Infinity) < 100) {
+      this.player.setVelocityY(study.config.rules.player.jump_velocity);
+      this.lastGround = -Infinity;
+    }
     this.updateFlood(delta);
     if (!this.ended) this.updateMovers();
   }

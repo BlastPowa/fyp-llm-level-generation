@@ -4,6 +4,47 @@
   "results": [
     {
       "model": "gemini-3.5-flash-lite",
+      "run_id": "7adc690f-a9b6-4f66-a569-dcd0ca7e9011",
+      "generated_at": "2026-12-02T21:23:22Z",
+      "loaded": true,
+      "platforms": 6,
+      "lava": 0,
+      "keyboard_playthrough": "completed",
+      "attempts": [
+        "death",
+        "death",
+        "completed"
+      ]
+    },
+    {
+      "model": "claude-opus-4-6",
+      "run_id": "65294409-99ba-4c89-95fb-732ff3b15502",
+      "generated_at": "2026-12-02T21:23:09Z",
+      "loaded": true,
+      "platforms": 6,
+      "lava": 0,
+      "keyboard_playthrough": "completed",
+      "attempts": [
+        "death",
+        "completed"
+      ]
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
+      "run_id": "66b3e093-516e-444f-8991-ecfd28ffa44a",
+      "generated_at": "2026-12-02T21:22:11Z",
+      "loaded": true,
+      "platforms": 5,
+      "lava": 0,
+      "keyboard_playthrough": "completed",
+      "attempts": [
+        "death",
+        "death",
+        "completed"
+      ]
+    },
+    {
+      "model": "gemini-3.5-flash-lite",
       "run_id": "0a741004-ca1b-4c84-a804-3afb2bf6b883",
       "generated_at": "2026-12-02T21:03:28Z",
       "loaded": true,

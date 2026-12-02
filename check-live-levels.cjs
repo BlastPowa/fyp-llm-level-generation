@@ -3,6 +3,8 @@
 const {chromium} = require(process.env.PLAYWRIGHT_PACKAGE || 'playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+// Saved levels that need a hand-planned route (timed jumps under overhanging moving platforms).
+const HAND_ROUTES = {'65294409-99ba-4c89-95fb-732ff3b15502':'./route-lava-surge.cjs'};
 (async () => {
   const browser = await chromium.launch({channel:'chrome',headless:true});
   const page = await browser.newPage({viewport:{width:1440,height:1100}});
@@ -67,6 +69,18 @@ const fs = require('node:fs');
       let outcome = await greedy(false);
       assert.ok(await page.evaluate(() => game.scene.getScene('Gameplay').player.x) > startX+10);
       const attempts = [outcome];
+      if (outcome === 'death' && HAND_ROUTES[run.id]) {
+        // A level the general strategies cannot finish, with its own planned route, played in a fresh page
+        // (its timed jumps were planned from a fresh start). The door-reached record is blocked there too.
+        const fresh = await browser.newPage({viewport:{width:1440,height:1100}});
+        await fresh.route('**/api/generate',route => route.abort());
+        await fresh.route('**/api/feedback',route => route.abort());
+        await fresh.goto('http://127.0.0.1:8871/');
+        await fresh.waitForFunction(() => typeof study !== 'undefined' && study.config && game.scene.getScene('Gameplay')?.player);
+        outcome = await require(HAND_ROUTES[run.id])(fresh,run);
+        await fresh.close();
+        attempts.push(outcome);
+      }
       if (outcome === 'death') {
         // Some levels need a running jump from the spawn, e.g. onto a low platform that sits over the first pool.
         await page.evaluate(run => { startRun(run,'replay'); go('play'); },run);
@@ -90,7 +104,15 @@ const fs = require('node:fs');
         await page.waitForFunction(x => game.scene.getScene('Gameplay').player.x >= x,approach);
         await page.keyboard.up('ArrowRight');
         await page.waitForFunction(() => game.scene.getScene('Gameplay').player.body.blocked.down);
-        for (let i=1; i<=run.layout.platforms.length; i++) {
+        // Go left to right, skipping platforms that are not further right or are too high to jump to from the last one
+        // (the jump is about 96 px; 88 leaves a margin). A moving-up-and-down platform is judged at its lowest point.
+        const route = [];
+        let fromTop = run.layout.rising_lava.enabled ? ledge.top : study_rules.world.ground_y, fromX = -1;
+        for (const p of run.layout.platforms.map((p,n) => ({...p,n:n+1})).sort((a,b) => a.x-b.x)) {
+          const top = p.y-p.height/2, lowest = top+(p.move.axis === 'y' ? p.move.distance : 0);
+          if (p.x > fromX && fromTop-lowest <= 88) { route.push(p.n); fromTop = top; fromX = p.x; }
+        }
+        for (const i of route) {
           // A moving platform is jumped to when it is back at its centre (side to side) or near its lowest point (up and down).
           await page.waitForFunction(name => {
             const m = game.scene.getScene('Gameplay').namedObjects.get(name), move = m.move;

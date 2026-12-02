@@ -27,15 +27,15 @@ def clean_choices(choices):
     """The options the user picked in the request form, kept with the record. None when the form was not used."""
     if choices is None:
         return None
-    if not isinstance(choices, dict) or set(choices) != {"platforms", "lava", "rising_lava", "trick_platforms", "door", "notes"}:
+    if not isinstance(choices, dict) or set(choices) != {"platforms", "lava", "rising_lava", "moving_platforms", "door", "notes"}:
         raise ValueError("Request choices are incomplete.")
     platforms, lava = choices["platforms"], choices["lava"]
     if platforms is not None and (type(platforms) is not int or not 1 <= platforms <= 8):
         raise ValueError("Choose 1–8 platforms, or let the model choose.")
     if lava is not None and (type(lava) is not int or not 0 <= lava <= 4):
         raise ValueError("Choose 0–4 lava pits, or let the model choose.")
-    if type(choices["rising_lava"]) is not bool or type(choices["trick_platforms"]) is not bool:
-        raise ValueError("Rising lava and trick platforms must be on or off.")
+    if type(choices["rising_lava"]) is not bool or type(choices["moving_platforms"]) is not bool:
+        raise ValueError("Rising lava and moving platforms must be on or off.")
     if choices["door"] not in ("normal", "high") or not isinstance(choices["notes"], str) or len(choices["notes"]) > 600:
         raise ValueError("Check the door height and notes.")
     return dict(choices, notes=choices["notes"].strip())

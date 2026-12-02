@@ -2,7 +2,7 @@
 import hashlib
 import json
 
-VERSION = "level-generation-v4-rise-on-move"
+VERSION = "level-generation-v5-moving-platforms"
 MODEL = "gpt-5.4-mini-2026-03-17"
 RULES = {
     "world": {"width": 960, "height": 540, "ground_y": 460},
@@ -12,13 +12,13 @@ RULES = {
     "limits": {"max_platforms": 8, "max_lava": 4, "build_left": 160, "build_right": 800,
                "platform_min_top": 110, "platform_width": [32, 160],
                "platform_height": [16, 64], "lava_width": [24, 110]},
-    "rising_lava": {"speed": [2, 12], "delay": 0, "max_height": [80, 240],
+    "rising_lava": {"speed": [2, 20], "delay": 0, "max_height": [80, 240],
                     "start_ledge": {"x": 70, "top": 430, "width": 120},
                     "exit_y": [132, 412], "exit_ledge_width": 128},
-    "trick_platforms": "Optional random dodges: 1 or 2 hidden platforms move just before an airborne player lands. "
-                       "Each dodges once per retry, sideways by up to 90px and vertically by up to 12px. "
-                       "Selection, destination and timing are fixed for each level, so every retry plays the same. Start and exit ledges never dodge.",
-    "mechanics": "Static platforms, short lava strips, and optional full-width rising floor lava. "
+    "moving_platforms": {"max": 4, "axis": ["none", "x", "y"], "distance": [24, 96], "speed": [30, 120],
+                         "description": "A moving platform slides back and forth on its own, distance px each side of its centre, "
+                                        "at speed px per second, from the start of play. It carries the player standing on it."},
+    "mechanics": "Static and moving platforms, short lava pools on the ground, and optional full-width rising floor lava. "
                  "Lava starts rising the moment the player first moves, with no countdown, pauses while editing, "
                  "and resets on retry. Enabled flood adds a safe starting ledge and an exit ledge."
 }
@@ -27,24 +27,29 @@ SCHEMA = {
     "type": "object", "additionalProperties": False,
     "properties": {
         "title": {"type": "string"},
-        "trick_platforms": {"type": "boolean", "description": "Enable unpredictable dodges when requested; false otherwise."},
         "exit_y": {"type": "integer", "description": "Door centre y, 132..412. Its bottom is y+48. Default 412."},
         "rising_lava": {"type": "object", "additionalProperties": False, "properties": {
             "enabled": {"type": "boolean"},
-            "speed": {"type": "integer", "description": "Pixels per second: 2..12 when enabled, else 0."},
+            "speed": {"type": "integer", "description": "Pixels per second: 2..20 when enabled, else 0."},
             "delay": {"type": "integer", "description": "Always 0. The lava starts rising the moment the player first moves."},
             "max_height": {"type": "integer", "description": "Rise above floor in pixels: 80..240 when enabled, else 0."}
         }, "required": ["enabled", "speed", "delay", "max_height"]},
         "platforms": {"type": "array", "maxItems": 8, "items": {
             "type": "object", "additionalProperties": False,
-            "properties": {k: {"type": "integer"} for k in ("x", "y", "width", "height")},
-            "required": ["x", "y", "width", "height"]}},
+            "properties": {**{k: {"type": "integer"} for k in ("x", "y", "width", "height")},
+                           "move": {"type": "object", "additionalProperties": False, "properties": {
+                               "axis": {"type": "string", "enum": ["none", "x", "y"],
+                                        "description": "none for a still platform, x for side to side, y for up and down."},
+                               "distance": {"type": "integer", "description": "Pixels each side of the centre: 24..96, or 0 when still."},
+                               "speed": {"type": "integer", "description": "Pixels per second: 30..120, or 0 when still."}},
+                               "required": ["axis", "distance", "speed"]}},
+            "required": ["x", "y", "width", "height", "move"]}},
         "lava": {"type": "array", "maxItems": 4, "items": {
             "type": "object", "additionalProperties": False,
             "properties": {k: {"type": "integer"} for k in ("x", "width")},
             "required": ["x", "width"]}}
     },
-    "required": ["title", "platforms", "lava", "exit_y", "rising_lava", "trick_platforms"]
+    "required": ["title", "platforms", "lava", "exit_y", "rising_lava"]
 }
 PRESETS = {
     "easy": {
@@ -57,31 +62,30 @@ PRESETS = {
         "prompt": "Create a hard level with three platforms and two lava pits. Require careful jumps while keeping a possible route to the door.",
         "platforms": 3, "lava": 2}
 }
+STILL = {"axis": "none", "distance": 0, "speed": 0}
 BASELINE = {
     "title": "Practice level",
-    "platforms": [{"x": 300, "y": 432, "width": 64, "height": 56},
-                  {"x": 480, "y": 360, "width": 140, "height": 20}],
+    "platforms": [{"x": 300, "y": 432, "width": 64, "height": 56, "move": STILL},
+                  {"x": 480, "y": 360, "width": 140, "height": 20, "move": STILL}],
     "lava": [{"x": 650, "width": 80}],
-    "exit_y": 412, "rising_lava": {"enabled": False, "speed": 0, "delay": 0, "max_height": 0},
-    "trick_platforms": False
+    "exit_y": 412, "rising_lava": {"enabled": False, "speed": 0, "delay": 0, "max_height": 0}
 }
 RISING_DEMO = {
     "title": "Rising lava practice",
-    "platforms": [{"x": 224, "y": 428, "width": 128, "height": 16},
-                  {"x": 348, "y": 368, "width": 112, "height": 16},
-                  {"x": 472, "y": 308, "width": 112, "height": 16},
-                  {"x": 596, "y": 248, "width": 112, "height": 16},
-                  {"x": 744, "y": 188, "width": 112, "height": 16}],
+    "platforms": [{"x": 224, "y": 428, "width": 128, "height": 16, "move": STILL},
+                  {"x": 348, "y": 368, "width": 112, "height": 16, "move": STILL},
+                  {"x": 472, "y": 308, "width": 112, "height": 16, "move": STILL},
+                  {"x": 596, "y": 248, "width": 112, "height": 16, "move": STILL},
+                  {"x": 744, "y": 188, "width": 112, "height": 16, "move": STILL}],
     "lava": [], "exit_y": 132,
-    "rising_lava": {"enabled": True, "speed": 8, "delay": 0, "max_height": 220},
-    "trick_platforms": False
+    "rising_lava": {"enabled": True, "speed": 8, "delay": 0, "max_height": 220}
 }
 INSTRUCTIONS = (
     "Design a side-view platform level using the supplied fixed rules. "
     "Return only the requested JSON layout. Positions are object centres, with y increasing downwards. "
     "The ground is y=460. Short lava strips are hazards on the ground. "
     "Keep every platform and lava strip completely inside x=160..800. "
-    "Use 0..8 solid static platforms, width 32..160, height 16..64, top at least 110 and bottom at most 460. "
+    "Use 0..8 solid platforms, width 32..160, height 16..64, top at least 110 and bottom at most 460. "
     "Platforms must not overlap each other. Use 0..4 non-overlapping lava strips of width 24..110. "
     "Keep spawn and exit areas safe. Account for jump height about 96px and unobstructed same-height range about 192px. "
     "Arrange the supported objects to match the user's request and requested difficulty. "
@@ -90,13 +94,18 @@ INSTRUCTIONS = (
     " Before returning, check each platform: x-width/2 >= 160, x+width/2 <= 800, "
     "y-height/2 >= 110 and y+height/2 <= 460. For height 16, centre y must be 118..452. "
     "Prefer step rises of 40..70px and centre spacing of 100..140px; leave headroom. "
-    "Include exit_y, rising_lava and trick_platforms in every response. The exit stays at x=880; its centre y may be 132..412. "
-    "Set trick_platforms=true if the user asks for rage-bait, trick platforms, dodging or platforms moving before landing; "
-    "otherwise false. The game randomly selects hidden platforms and moves them before landing, without further model calls. "
+    "Include exit_y and rising_lava in every response. The exit stays at x=880; its centre y may be 132..412. "
+    "Every platform has move. Use axis none, distance 0, speed 0 for a still platform. "
+    "If moving platforms are requested, make 1..4 platforms move: axis x (side to side) or y (up and down), "
+    "distance 24..96 px each side of the centre and speed 30..120 px/s. The whole path of a moving platform "
+    "(its box stretched by distance on both sides) must stay inside x=160..800 and y=110..460 and must not overlap "
+    "any other platform or its path. If moving platforms are not requested, keep every platform still. "
+    "Match the requested difficulty: harder levels should use faster rising lava, wider gaps and more or faster "
+    "moving platforms, while easier levels stay slower and closer together. "
     "A supporting ledge at the exit's bottom (exit_y+48) is added automatically for a raised exit. "
     "If rising lava is not requested, use enabled=false, speed=0, delay=0, max_height=0 and exit_y=412 by default. "
     "If requested, enable a real full-width lava floor that starts at y=460 and rises by speed pixels per second "
-    "from the moment the player first moves, with no countdown. Use speed 2..12, delay 0, max_height 80..240. "
+    "from the moment the player first moves, with no countdown. Use speed 2..20, delay 0, max_height 80..240. "
     "For a slow flood use speed=6, delay=0, max_height=220 and exit_y=132. "
     "The final lava surface is y=460-max_height; exit_y+48 must be at least 12px above that surface. "
     "The game adds a starting ledge at x=70, top y=430, width120. Build a reachable staircase from it to the exit ledge. "
@@ -122,12 +131,17 @@ def response_text(response):
     return "".join(chunks)
 
 
+def path_box(box):
+    """The area a platform covers: itself if still, or its whole path if it moves. Returns centre x, y, width, height."""
+    axis, distance = box["move"]["axis"], box["move"]["distance"]
+    return (box["x"], box["y"], box["width"] + (2*distance if axis == "x" else 0),
+            box["height"] + (2*distance if axis == "y" else 0))
+
+
 def validate_layout(layout):
     errors = []
-    if not isinstance(layout, dict) or set(layout) != {"title", "platforms", "lava", "exit_y", "rising_lava", "trick_platforms"}:
-        return ["Expected title, platforms, lava, exit_y, rising_lava and trick_platforms."]
-    if type(layout["trick_platforms"]) is not bool:
-        errors.append("trick_platforms must be true or false.")
+    if not isinstance(layout, dict) or set(layout) != {"title", "platforms", "lava", "exit_y", "rising_lava"}:
+        return ["Expected title, platforms, lava, exit_y and rising_lava."]
     if not isinstance(layout["title"], str) or not 1 <= len(layout["title"].strip()) <= 100:
         errors.append("Title must contain 1–100 characters.")
     for name, cap in (("platforms", 8), ("lava", 4)):
@@ -144,23 +158,38 @@ def validate_layout(layout):
             or any(type(flood.get(k)) is not int for k in ("speed", "delay", "max_height"))):
         errors.append("Rising lava needs enabled (boolean), speed, delay and max_height (integers).")
     elif flood["enabled"]:
-        if not (2 <= flood["speed"] <= 12 and flood["delay"] == 0 and 80 <= flood["max_height"] <= 240):
+        if not (2 <= flood["speed"] <= 20 and flood["delay"] == 0 and 80 <= flood["max_height"] <= 240):
             errors.append("Rising lava speed, delay or maximum height is outside the supported range.")
         if type(exit_y) is int and exit_y+48 > 460-flood["max_height"]-12:
             errors.append("The exit ledge must stay above the final lava surface.")
     elif any(flood[k] != 0 for k in ("speed", "delay", "max_height")):
         errors.append("Disabled rising lava must use zero speed, delay and max_height.")
-    platforms = []
+    platforms, moving = [], 0
     for i, box in enumerate(layout["platforms"], 1):
-        if not isinstance(box, dict) or set(box) != {"x", "y", "width", "height"} or any(type(n) is not int for n in box.values()):
-            errors.append(f"Platform {i} must contain integer x, y, width and height.")
+        if (not isinstance(box, dict) or set(box) != {"x", "y", "width", "height", "move"}
+                or any(type(box[k]) is not int for k in ("x", "y", "width", "height"))):
+            errors.append(f"Platform {i} must contain integer x, y, width and height, and move.")
             continue
-        x, y, w, h = (box[k] for k in ("x", "y", "width", "height"))
-        if not (32 <= w <= 160 and 16 <= h <= 64 and x-w/2 >= 160 and x+w/2 <= 800 and y-h/2 >= 110 and y+h/2 <= 460):
-            errors.append(f"Platform {i} exceeds the permitted size or build area.")
-        if any(abs(x-b["x"]) < (w+b["width"])/2 and abs(y-b["y"]) < (h+b["height"])/2 for b in platforms):
-            errors.append(f"Platform {i} overlaps another platform.")
-        platforms.append(box)
+        move = box["move"]
+        if (not isinstance(move, dict) or set(move) != {"axis", "distance", "speed"} or move["axis"] not in ("none", "x", "y")
+                or type(move["distance"]) is not int or type(move["speed"]) is not int):
+            errors.append(f"Platform {i} move needs axis (none, x or y), distance and speed.")
+            continue
+        if move["axis"] == "none" and (move["distance"] or move["speed"]):
+            errors.append(f"Platform {i} is still, so its distance and speed must be 0.")
+        if move["axis"] != "none":
+            moving += 1
+            if not (24 <= move["distance"] <= 96 and 30 <= move["speed"] <= 120):
+                errors.append(f"Platform {i} moves outside the supported distance or speed.")
+        x, y, w, h = path_box(box)
+        if not (32 <= box["width"] <= 160 and 16 <= box["height"] <= 64 and x-w/2 >= 160 and x+w/2 <= 800
+                and y-h/2 >= 110 and y+h/2 <= 460):
+            errors.append(f"Platform {i} (including its path if it moves) exceeds the permitted size or build area.")
+        if any(abs(x-bx) < (w+bw)/2 and abs(y-by) < (h+bh)/2 for bx, by, bw, bh in platforms):
+            errors.append(f"Platform {i} overlaps another platform or its path.")
+        platforms.append((x, y, w, h))
+    if moving > 4:
+        errors.append("At most 4 platforms can move.")
     lava = []
     for i, strip in enumerate(layout["lava"], 1):
         if not isinstance(strip, dict) or set(strip) != {"x", "width"} or any(type(n) is not int for n in strip.values()):

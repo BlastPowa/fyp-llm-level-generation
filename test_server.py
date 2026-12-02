@@ -14,7 +14,7 @@ from uuid import uuid4
 from server import GameServer
 from providers import request_claude
 from level_testing import (
-    BASELINE, RISING_DEMO, RULES_HASH, PRESETS, validate_layout, feature_checks
+    BASELINE, RISING_DEMO, RULES_HASH, PRESETS, STILL, validate_layout, feature_checks
 )
 
 
@@ -26,14 +26,16 @@ def fixture_transport(payload, key):
     if request["difficulty"] == "easy":
         layout["lava"] = []
     if request["difficulty"] == "hard":
-        layout["platforms"].append({"x": 750, "y": 424, "width": 64, "height": 48})
+        layout["platforms"].append({"x": 750, "y": 424, "width": 64, "height": 48, "move": STILL})
         layout["lava"].append({"x": 420, "width": 48})
     if "invalid" in request["request"].lower():
         layout["platforms"][0]["x"] = -50
     # The request form writes "No rising lava." when the box is unticked.
     if "rising lava" in request["request"].lower() and "no rising lava" not in request["request"].lower():
         layout = copy.deepcopy(RISING_DEMO)
-        layout["trick_platforms"] = "dodge" in request["request"].lower()
+    # The request form writes "Make some platforms move on their own." when the box is ticked.
+    if "move on their own" in request["request"].lower():
+        layout["platforms"][1]["move"] = {"axis": "x", "distance": 32, "speed": 60}
     if "messages" in payload:
         return {"type": "message", "model": "fixture-only", "stop_reason": "end_turn",
                 "content": [{"type": "text", "text": json.dumps(layout)}],
@@ -49,6 +51,33 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(validate_layout(RISING_DEMO), [])
         self.assertEqual(feature_checks(BASELINE, "medium"), {"platform_count": True, "lava_count": True})
         self.assertEqual(feature_checks(BASELINE, "custom"), {})
+
+    def test_moving_platforms(self):
+        layout = copy.deepcopy(RISING_DEMO)
+        layout["platforms"][1]["move"] = {"axis": "x", "distance": 32, "speed": 60}
+        self.assertEqual(validate_layout(layout), [])
+        # Too far, too fast, or a still platform with a speed: all rejected, never repaired.
+        for move in ({"axis": "x", "distance": 200, "speed": 60}, {"axis": "y", "distance": 32, "speed": 500},
+                     {"axis": "none", "distance": 0, "speed": 40}):
+            bad = copy.deepcopy(RISING_DEMO)
+            bad["platforms"][1]["move"] = move
+            self.assertTrue(validate_layout(bad), move)
+        # A path that runs into another platform is rejected.
+        crossing = copy.deepcopy(RISING_DEMO)
+        crossing["platforms"] = [{"x": 300, "y": 300, "width": 64, "height": 16, "move": STILL},
+                                 {"x": 420, "y": 300, "width": 64, "height": 16, "move": {"axis": "x", "distance": 60, "speed": 60}}]
+        self.assertTrue(any("path" in e for e in validate_layout(crossing)))
+        five = copy.deepcopy(RISING_DEMO)
+        five["platforms"].append({"x": 600, "y": 140, "width": 40, "height": 16, "move": STILL})
+        for box in five["platforms"]:
+            box["move"] = {"axis": "y", "distance": 24, "speed": 40}
+        self.assertTrue(any("At most 4" in e for e in validate_layout(five)))
+        # Levels saved under the old rules (trick_platforms, no move) no longer load.
+        old = copy.deepcopy(RISING_DEMO)
+        old["trick_platforms"] = False
+        for box in old["platforms"]:
+            del box["move"]
+        self.assertTrue(validate_layout(old))
 
     def test_reject_unknown_fields_and_booleans(self):
         layout = copy.deepcopy(BASELINE)
@@ -87,7 +116,7 @@ class LayoutTests(unittest.TestCase):
     def test_no_automatic_completion_claim(self):
         # High floating platforms can pass the contract without establishing a route.
         layout = copy.deepcopy(BASELINE)
-        layout.update({"title": "Untested route", "platforms": [{"x": 500, "y": 302, "width": 32, "height": 16}], "lava": []})
+        layout.update({"title": "Untested route", "platforms": [{"x": 500, "y": 302, "width": 32, "height": 16, "move": STILL}], "lava": []})
         self.assertEqual(validate_layout(layout), [])
 
 
@@ -173,7 +202,7 @@ class ServerTests(unittest.TestCase):
         self.assertEqual(self.server.calls, 4)
 
     def test_request_choices_are_kept_with_the_record(self):
-        choices = {"platforms": 4, "lava": 1, "rising_lava": False, "trick_platforms": False,
+        choices = {"platforms": 4, "lava": 1, "rising_lava": False, "moving_platforms": False,
                    "door": "high", "notes": "  Keep it short.  "}
         status, run = self.call("/api/generate", {"prompt": "Create a medium level with 4 platforms.",
                                                   "difficulty": "medium", "choices": choices})

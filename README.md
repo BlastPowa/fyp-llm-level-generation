@@ -68,7 +68,7 @@ The ten screens follow the layout of the 2D wireframes, drawn in the game's own 
 
 1. **Start:** the hand-written practice level as a preview.
 2. **Menu:** the level map, New game, Continue (only when there is saved progress), Settings and Compare models.
-3. **Settings:** the controls, sound (off, as the game has no sound yet), text size, a fixed side-view camera and the encrypted API key.
+3. **Settings:** the controls, sound (off, as the game has no sound yet), text size, a fixed side-view camera and one encrypted API key box each for Claude, OpenAI and Gemini.
 4. **Level hub:** three levels with targets Easy, Medium and Hard. A level only unlocks when the door of the one before it is reached. A finished level can be played again from the map with no API call.
 5. **Level request:** platforms, lava pools, door height, rising lava (ticked by default), moving platforms and an optional request. Surprise me fills the form without calling the model.
 6. **Model and difficulty:** the models offered by the running server and Easy, Medium or Hard.
@@ -125,17 +125,17 @@ These are single examples, not averages, and they say nothing yet about difficul
 Requirements: Windows, Python 3 and a browser. No packages need installing for the game itself.
 
 1. Open `Start-Game.cmd`. It starts the local server and opens the game.
-2. Open **Settings** on the page, enter a Claude API key and save. The key is encrypted for the current Windows account and stored outside the project folder. It is never sent to the page. No key is included in this repository.
-3. Click **Start**, then **New game**. Fill in the request, pick a model (Claude Haiku 4.5, Sonnet 4.6 or Opus 4.6) and click **Generate level**. Each generation is a paid API call. Accept or reject the level, play it, then rate it.
+2. Open **Settings** on the page, paste an API key in the box for that company (Claude, OpenAI or Gemini) and save. Each key is encrypted for the current Windows account and stored outside the project folder. It is never sent to the page. No key is included in this repository.
+3. Click **Start**, then **New game**. Fill in the request, pick a model and click **Generate level**. The list has Claude Haiku 4.5, Sonnet 4.6 and Opus 4.6, GPT-5.4 mini, Gemini 3.8 Flash and Gemini 3.5 Flash-Lite; models without a saved key are greyed out. Claude and OpenAI calls are paid. Gemini Flash and Flash-Lite have a free tier, but Google may use free-tier requests to improve its products. Accept or reject the level, play it, then rate it.
 4. Saved levels can be played from the level map or the comparison screen with no API call. They are checked again with today's rules and are never repaired.
 
-An OpenAI adapter is kept for the model comparison: `python server.py --provider openai`.
+Every model gets the same request, rules and schema, and every reply goes through the same validator. The Gemini adapter uses the `generateContent` endpoint with a JSON schema and has only been tested against fixture replies so far. The OpenAI adapter needs API credit; a ChatGPT Plus subscription does not include any.
 
 The server saves one JSON record per generation in `../level-generation-runs/generations`, outside this repository.
 
 ## Testing
 
-Backend tests (21), using fixture replies and temporary folders:
+Backend tests (25), using fixture replies and temporary folders:
 
 ```
 python test_server.py -v
@@ -164,7 +164,7 @@ node check-moving-platforms.cjs
 | `game.js` | Phaser game scene, requests, checks, review, rating and saved-level replay |
 | `server.py` | Local server: model calls, checks, saved records, reviews, ratings and completed plays |
 | `level_testing.py` | Game rules, level format and layout validator |
-| `providers.py` | Claude and OpenAI request adapters |
+| `providers.py` | Claude, OpenAI and Gemini request adapters |
 | `key_store.py` | Encrypted API key storage (Windows DPAPI) |
 | `test_server.py` | Backend tests and the offline fixture server |
 | `check-*.cjs` | Browser checks (`check-helpers.cjs` holds shared steps) |

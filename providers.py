@@ -14,9 +14,9 @@ PROVIDERS = {
                "model_pattern": r"gpt-[a-zA-Z0-9._-]{1,90}", "key_prefix": "sk-"},
     "gemini": {"name": "Gemini", "model": "gemini-3.8-flash",
                "key_env": "GEMINI_API_KEY", "model_env": "GEMINI_MODEL",
-               "model_pattern": r"gemini-[a-zA-Z0-9._-]{1,90}", "key_prefix": "AIza"},
+               "model_pattern": r"gemini-[a-zA-Z0-9._-]{1,90}", "key_prefix": ("AIza", "AQ.")},
 }
-KEY_HINTS = {"claude": "sk-ant-…", "openai": "sk-…", "gemini": "AIza…"}
+KEY_HINTS = {"claude": "sk-ant-…", "openai": "sk-…", "gemini": "AIza… or AQ.…"}
 MODEL_CHOICES = {
     "claude": [
         {"id": "claude-haiku-4-5-20251001", "label": "Claude Haiku 4.5"},
@@ -157,7 +157,7 @@ def explain_http_error(provider, error, key):
         pass
     label = PROVIDERS[provider]["name"]
     # A provider can echo request text. Strip credentials before recording it.
-    secret = r"(?:sk-|AIza)[a-zA-Z0-9_-]+"
+    secret = r"(?:sk-|AIza|AQ\.)[a-zA-Z0-9._-]+"
     message = re.sub(secret, "[redacted]", message.replace(key, "[redacted]"))
     code = re.sub(secret, "[redacted]", code.replace(key, "[redacted]"))
     if error.code == 402 or any(term in (code + " " + message).lower()

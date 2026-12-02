@@ -426,6 +426,10 @@ class GeminiTests(unittest.TestCase):
             self.assertEqual(run["request"]["generationConfig"]["responseMimeType"], "application/json")
             self.assertIn("responseJsonSchema", run["request"]["generationConfig"])
             self.assertNotIn(key, json.dumps(run))
+        # Newer Google keys start with "AQ." and are accepted too.
+        newer = "AQ." + "FixtureOnly" * 3
+        self.assertEqual(self.call("/api/configure", {"provider": "gemini", "key": newer, "model": "gemini-3.8-flash"})[0], 200)
+        self.assertEqual(self.server.api_keys["gemini"], newer)
         # Forgetting the Gemini key leaves the Claude key alone.
         self.assertEqual(self.call("/api/forget-key", {"provider": "gemini"})[0], 200)
         self.assertEqual(self.server.api_keys["claude"], "sk-ant-fixture-private-test-value")
@@ -451,11 +455,13 @@ class GeminiTests(unittest.TestCase):
             self.assertEqual(request.get_header("X-goog-api-key"), key)
             self.assertNotIn(key, request.full_url)
             self.assertNotIn("model", json.loads(request.data))
-        body = {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "message": "Quota exceeded for " + key}}
+        body = {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED",
+                          "message": "Quota exceeded for " + key + " and AQ.Other-Key_123"}}
         error = HTTPError("https://generativelanguage.googleapis.com", 429, "Quota", {}, io.BytesIO(json.dumps(body).encode()))
         detail = explain_http_error("gemini", error, key)
         self.assertEqual(detail["code"], "RESOURCE_EXHAUSTED")
         self.assertNotIn(key, json.dumps(detail))
+        self.assertNotIn("AQ.Other", json.dumps(detail))
 
 
 def serve_fixture():

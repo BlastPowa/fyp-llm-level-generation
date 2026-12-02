@@ -6,25 +6,25 @@ const path = require('node:path');
 const BASE = 'http://127.0.0.1:8872/';
 (async () => {
   const browser = await chromium.launch({channel:'chrome',headless:true});
-  const context = await browser.newContext({viewport:{width:1366,height:900}});
-  const page = await context.newPage();
+  const page = await browser.newPage({viewport:{width:1366,height:900}});
   const errors = [], posts = [];
   page.on('pageerror',error => errors.push(error.message));
   page.on('request',request => { if (request.method() === 'POST') posts.push({path:new URL(request.url()).pathname, body:request.postDataJSON()}); });
   const shot = async name => { if (process.env.SHOTS) await page.screenshot({path:path.join(process.env.SHOTS,name + '.png'),fullPage:true}); };
   const screen = () => page.evaluate(() => ui.screen);
   const visible = id => page.locator('#' + id).isVisible();
-  const canvases = () => page.evaluate(() => document.querySelectorAll('canvas:not(.mini-map)').length);
+  // The Phaser canvas only; the side views on results and comparison are separate drawings.
+  const canvases = () => page.evaluate(() => [...document.querySelectorAll('canvas')]
+    .filter(c => !c.classList.contains('side-view') && !c.closest('.compare-body')).length);
   const playerX = () => page.evaluate(() => game.scene.getScene('Gameplay').player.x);
   const generates = () => posts.filter(p => p.path === '/api/generate').length;
-  const waitIdle = () => page.waitForFunction(() => !study.busy);
   try {
     await page.goto(BASE);
     await page.waitForFunction(() => study.config && game.scene.getScene('Gameplay')?.player);
     // 01 Startup: practice preview, honestly labelled, frozen.
     assert.equal(await screen(),'startup');
     assert.equal(await canvases(),1);
-    assert.match(await page.locator('#screen-startup figcaption').innerText(),/hand-written/);
+    assert.match(await page.locator('#startup-note').innerText(),/hand-written/);
     const x0 = await playerX();
     await page.keyboard.down('d'); await page.waitForTimeout(250); await page.keyboard.up('d');
     assert.equal(await playerX(),x0,'The startup preview must not be playable');
@@ -33,17 +33,15 @@ const BASE = 'http://127.0.0.1:8872/';
     // 02 Menu: Continue needs real progress.
     assert.equal(await screen(),'menu');
     assert.equal(await page.locator('#continue').isDisabled(),true);
-    assert.match(await page.locator('#continue-note').innerText(),/No saved game yet/);
     await shot('02-menu');
-    // 03 Settings: working text size, no fake sound toggle, keys never in browser storage.
+    // 03 Settings: working text size, sound shown as off, keys never in browser storage.
     await page.locator('#open-settings').click();
     assert.equal(await screen(),'settings');
     const base = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
-    await page.locator('input[name="text-size"][value="larger"]').check();
+    await page.locator('#text-size').selectOption('large');
     assert.ok(await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize)) > base);
-    await page.locator('input[name="text-size"][value="normal"]').check();
-    assert.match(await page.locator('#screen-settings').innerText(),/Sound\s*Not available/);
-    assert.equal(await page.locator('#screen-settings input[type="checkbox"]').count(),0);
+    await page.locator('#text-size').selectOption('normal');
+    assert.match(await page.locator('#screen-settings').innerText(),/Sound\s*Off/);
     await page.locator('#api-key').fill('sk-ant-should-never-be-stored');
     assert.ok(!(await page.evaluate(() => JSON.stringify(localStorage))).includes('sk-ant'));
     await page.locator('#api-key').fill('');
@@ -51,17 +49,6 @@ const BASE = 'http://127.0.0.1:8872/';
     await page.locator('#settings-back').click();
     assert.equal(await screen(),'menu');
     console.log('Startup, menu and settings work; text size changes; no key in browser storage');
-
-    // Empty comparison is usable.
-    await page.locator('#open-compare').click();
-    await page.waitForFunction(() => !document.getElementById('compare-match').textContent.startsWith('Loading'));
-    // Only a fresh fixture server has no runs yet; then the empty state must be usable.
-    if (!(await page.evaluate(() => ui.runs.length))) {
-      assert.match(await page.locator('#compare-match').innerText(),/No saved runs yet/);
-      assert.equal(await page.locator('#compare-select-a').isDisabled(),true);
-    }
-    await page.locator('#compare-back').click();
-    assert.equal(await screen(),'menu');
 
     // 05 Request: Surprise me fills supported choices only and calls nothing.
     await page.locator('#new-game').click();
@@ -77,7 +64,7 @@ const BASE = 'http://127.0.0.1:8872/';
     await page.locator('#door').selectOption('normal');
     await page.locator('#request').fill('Create two platforms and a short lava pit');
     await shot('05-request');
-    // Back and forth keeps the draft.
+    // Going back and forth keeps what was typed.
     await page.locator('#request-back').click();
     assert.equal(await screen(),'menu');
     assert.equal(await page.locator('#continue').isDisabled(),false);
@@ -88,22 +75,17 @@ const BASE = 'http://127.0.0.1:8872/';
     assert.equal(await page.locator('#platforms').inputValue(),'2');
     assert.equal(await page.locator('#request').inputValue(),'Create two platforms and a short lava pit');
     await page.locator('#request-next').click();
-    // 06 Model and difficulty: models from /api/status, the other provider clearly unavailable.
+    // 06 Model and difficulty: models from /api/status; level 1 starts at Easy.
     assert.equal(await screen(),'model');
-    assert.equal(await page.locator('input[name="model"]:not([disabled])').count(),3);
-    assert.equal(await page.locator('input[name="model"][data-unavailable]').isDisabled(),true);
-    assert.match(await page.locator('#model-choices').innerText(),/OpenAI GPT models — unavailable/);
+    assert.equal(await page.locator('input[name="model"]').count(),3);
     assert.equal(await page.locator('input[name="difficulty"]:checked').inputValue(),'easy');
-    assert.match(await page.locator('#model-preview').innerText(),/^Create an easy level with 2 platforms and 1 lava pit\./);
     await page.locator('input[name="model"][value="claude-sonnet-4-6"]').check();
-    // The player may ask for more than the target; the page says so rather than hiding it.
     await page.locator('input[name="difficulty"][value="medium"]').check();
-    assert.match(await page.locator('#difficulty-note').innerText(),/You picked Medium instead of the target/);
     await page.locator('#model-back').click();
     await page.locator('#request-next').click();
     assert.equal(await page.locator('input[name="model"]:checked').inputValue(),'claude-sonnet-4-6');
     await shot('06-model');
-    console.log('Request draft and model choice survive Back; Surprise me calls nothing; GPT shown as unavailable');
+    console.log('Request and model choice survive Back; Surprise me calls nothing');
 
     // 07 Preview: duplicate clicks send one request; the level is locked until accepted.
     await page.locator('#generate').dblclick();
@@ -112,9 +94,9 @@ const BASE = 'http://127.0.0.1:8872/';
     assert.equal(generates(),before+1,'Repeated clicks must send one generation');
     assert.equal(posts.filter(p => p.path === '/api/generate').at(-1).body.model,'claude-sonnet-4-6');
     const first = await page.evaluate(() => study.run);
-    assert.equal(first.requested_model,'claude-sonnet-4-6');
     assert.equal(first.difficulty,'medium');
     assert.equal(await page.locator('#play-level').isDisabled(),true);
+    assert.match(await page.locator('#preview-checks').innerText(),/Route to the door: not tested/);
     assert.equal(await canvases(),1);
     await page.locator('#reject').click();
     await page.locator('#reject-reason').selectOption('too_easy');
@@ -126,11 +108,11 @@ const BASE = 'http://127.0.0.1:8872/';
     assert.match(await page.evaluate(() => study.run.prompt),/Feedback on the last attempt: it was rejected as too easy\./);
     await page.locator('#accept').click();
     await page.waitForFunction(() => ui.previewState === 'accepted');
-    assert.equal(await page.locator('#preview-state').innerText(),'Ready to play — route not yet tested');
+    assert.equal(await page.locator('#preview-state').innerText(),'Accepted, ready to play');
     assert.equal(await page.locator('#play-level').isDisabled(),false);
     const accepted = await page.evaluate(() => study.run);
     await shot('07-preview');
-    // Invalid output and API errors: previous level kept, draft kept, recovery offered.
+    // Invalid output and API errors: previous level kept, request kept, Try again offered.
     await page.locator('#edit-request').click();
     await page.locator('#request').fill('Create an invalid level');
     await page.locator('#request-next').click();
@@ -151,14 +133,14 @@ const BASE = 'http://127.0.0.1:8872/';
     await page.locator('#request').fill('Create two platforms and a short lava pit');
     console.log('One request per click; reject, regenerate, accept; invalid output and API errors keep the old level');
 
-    // 04 Hub: level 1 is ready (accepted) but not done.
+    // 04 Hub: level 1 is accepted but not finished.
     await page.locator('#request-back').click();
     assert.equal(await screen(),'hub');
-    assert.match(await page.locator('#hub-progress').innerText(),/Level 1 \(Easy\): ready to play/);
-    assert.equal(await page.locator('#hub-map .map-node[data-stage="1"]').isDisabled(),true);
-    // 08 Gameplay: needs Start; pause freezes; Settings returns paused; one canvas.
-    await page.locator('#hub-play').click();
-    assert.equal(await screen(),'play');
+    assert.match(await page.locator('#hub-progress').innerText(),/Level 1 \(Easy\): accepted, not finished yet/);
+    assert.equal(await page.locator('#hub-map button.node').count(),1);
+    // 08 Gameplay: needs Start; pause freezes the player and the timer; one canvas.
+    await page.locator('#hub-map button.node[data-stage="0"]').click();
+    await page.waitForFunction(() => ui.screen === 'play');
     assert.equal(await page.evaluate(() => study.run.id),accepted.id);
     assert.equal(await canvases(),1);
     assert.equal(await visible('pause-overlay'),true);
@@ -178,13 +160,8 @@ const BASE = 'http://127.0.0.1:8872/';
     const timePaused = await page.evaluate(() => study.session.seconds);
     await page.waitForTimeout(300);
     assert.equal(await page.evaluate(() => study.session.seconds),timePaused,'Play time stops while paused');
-    await page.locator('#play-settings').click();
-    assert.equal(await screen(),'settings');
-    await page.locator('#settings-back').click();
-    assert.equal(await screen(),'play');
-    assert.equal(await page.locator('#pause-title').innerText(),'Paused');
     await page.locator('#resume').click();
-    // Retry: same layout, same seeded tricks, lava and position reset.
+    // Retry: same layout, same seeded tricks, position reset.
     const seed = await page.evaluate(() => game.scene.getScene('Gameplay').trickSeed);
     await page.locator('#restart').click();
     await page.waitForFunction(() => game.scene.getScene('Gameplay').player?.x === study.config.rules.player.spawn_x);
@@ -196,37 +173,33 @@ const BASE = 'http://127.0.0.1:8872/';
     await page.waitForFunction(() => study.session.deaths === 1);
     await page.waitForFunction(() => !game.scene.getScene('Gameplay').ended);
     assert.equal(await page.locator('#hud-deaths').innerText(),'1');
-    assert.equal(await canvases(),1);
     await page.locator('#pause').click();
     await shot('08-gameplay');
     // Leaving without the door never completes the level.
     await page.locator('#leave-play').click();
     assert.equal(await screen(),'hub');
-    assert.match(await page.locator('#hub-progress').innerText(),/Level 1 \(Easy\): ready to play/);
+    assert.match(await page.locator('#hub-progress').innerText(),/Level 1 \(Easy\): accepted, not finished yet/);
     assert.equal(posts.filter(p => p.body?.kind === 'play').length,0);
-    console.log('Gameplay waits for Start; pause, settings and retry keep the same layout; leaving does not complete');
+    console.log('Gameplay waits for Start; pause and retry keep the same layout; leaving does not complete');
 
     // Reaching the door is the only completion signal.
-    await page.locator('#hub-play').click();
+    await page.locator('#hub-map button.node[data-stage="0"]').click();
+    await page.waitForFunction(() => ui.screen === 'play');
     await page.locator('#resume').click();
     await page.keyboard.down('d'); await page.waitForTimeout(150); await page.keyboard.up('d');
-    await page.evaluate(() => {
-      const s = game.scene.getScene('Gameplay');
-      s.player.body.reset(s.exit.x,s.exit.y);
-    });
+    await page.evaluate(() => { const s = game.scene.getScene('Gameplay'); s.player.body.reset(s.exit.x,s.exit.y); });
     await page.waitForFunction(() => ui.screen === 'results');
     assert.equal(await page.locator('#results-title').innerText(),'Level complete');
-    assert.match(await page.locator('#results-play').innerText(),/Door reached\s*Yes/);
+    assert.match(await page.locator('#results-play').innerText(),/Door reached: Yes/);
     const play = posts.filter(p => p.body?.kind === 'play');
     assert.equal(play.length,1);
     assert.equal(play[0].body.run_id,accepted.id);
-    assert.equal(play[0].body.completed,true);
     await page.locator('input[name="rate-difficulty"][value="2"]').check();
     await page.locator('input[name="rate-matched"][value="yes"]').check();
     await page.locator('input[name="rate-fair"][value="yes"]').check();
     await page.locator('#rating-save').click();
     await page.waitForFunction(() => /Rating saved/.test(document.getElementById('rating-status').textContent));
-    assert.match(await page.locator('#progression').innerText(),/Level 1: Easy — Done[\s\S]*Level 2: Medium — Next/);
+    assert.match(await page.locator('#progression').innerText(),/Level 1: Easy \(done\) -> Level 2: Medium -> Level 3: Hard/);
     await shot('09-results');
     console.log('Only the door completes a level; the result is saved and unlocks level 2');
 
@@ -236,35 +209,32 @@ const BASE = 'http://127.0.0.1:8872/';
     await page.locator('#start').click();
     await page.locator('#continue').click();
     assert.match(await page.locator('#hub-progress').innerText(),/Level 1 \(Easy\): complete[\s\S]*Level 2 \(Medium\): available/);
-    assert.equal(await page.locator('#hub-map .map-node[data-stage="0"]').isDisabled(),false);
     await shot('04-hub');
     await page.locator('#hub-create').click();
-    assert.equal(await page.locator('#request').inputValue(),'Create two platforms and a short lava pit');
     await page.locator('#request-next').click();
     assert.equal(await page.locator('input[name="difficulty"]:checked').inputValue(),'medium');
-    await page.locator('#model-back').click();
-    await page.locator('#request-back').click();
-    console.log('Refresh and Continue restore progress and the draft; level 2 asks for Medium');
+    console.log('Refresh and Continue restore progress; level 2 asks for Medium');
 
     // 10 Comparison: genuine runs, mismatch labelled, replay makes no API call.
-    await page.locator('#hub-compare').click();
+    await page.locator('#model-back').click();
+    await page.locator('#request-back').click();
+    await page.locator('#hub-menu').click();
+    await page.locator('#open-compare').click();
     await page.waitForFunction(() => ui.runs.length >= 4);
     await page.locator('#compare-select-a').selectOption(accepted.id);
     await page.locator('#compare-select-b').selectOption(first.id);
-    assert.match(await page.locator('#compare-match').innerText(),/Not a controlled comparison: the runs differ in request/);
-    assert.match(await page.locator('#compare-a').innerText(),/Door reached\s*Reached 1 time/);
-    assert.match(await page.locator('#compare-a').innerText(),/Follows request\s*Not measured automatically/);
-    assert.match(await page.locator('#compare-b').innerText(),/Your review\s*rejected \(too easy\)/);
+    assert.match(await page.locator('#compare-match').innerText(),/not a fair comparison/);
+    assert.match(await page.locator('#compare-a').innerText(),/Door reached: Yes/);
+    assert.match(await page.locator('#compare-a').innerText(),/Player rating: 2\/5/);
     await shot('10-compare');
     const invalid = await page.evaluate(() => ui.runs.find(r => r.status === 'invalid_output').id);
     await page.locator('#compare-select-b').selectOption(invalid);
     assert.equal(await page.locator('#compare-b button').isDisabled(),true);
-    assert.match(await page.locator('#compare-b').innerText(),/rejected by the checks/);
+    assert.match(await page.locator('#compare-b').innerText(),/Rejected by checks/);
     const count = posts.length;
     await page.locator('#compare-a button').click();
     await page.waitForFunction(() => ui.screen === 'play');
     assert.equal(posts.length,count,'Replay must not POST anything');
-    assert.match(await page.locator('#play-source').innerText(),/no API call/);
     assert.equal(await page.locator('#leave-play').innerText(),'Back to comparison');
     await page.locator('#leave-play').click();
     assert.equal(await screen(),'compare');

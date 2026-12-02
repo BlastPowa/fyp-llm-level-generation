@@ -23,11 +23,11 @@ const fs = require('node:fs');
       const run = (await (await page.request.get('http://127.0.0.1:8871/api/replay/' + row.id)).json()).run;
       assert.equal(run.provider,'Claude');
       assert.equal(run.response.model,model);
-      // Load it the way the demo does: through the hub's saved-level control, then Start.
-      await page.evaluate(() => go('hub'));
-      await page.waitForFunction(() => !document.getElementById('replay-box').hidden);
-      await page.locator('#replay').selectOption(row.id);
-      await page.locator('#replay-load').click();
+      // Load it the way the demo does: from the comparison screen, then Start.
+      await page.evaluate(() => { ui.compareReturn = 'menu'; go('compare'); });
+      await page.waitForFunction(id => ui.runs.some(run => run.id === id),row.id);
+      await page.locator('#compare-select-a').selectOption(row.id);
+      await page.locator('#compare-a button').click();
       await page.waitForFunction(id => !study.busy && study.run.id === id && ui.screen === 'play',row.id);
       assert.match((await latest())[2],/no API call/);
       await page.waitForTimeout(400);

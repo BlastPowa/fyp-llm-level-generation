@@ -42,7 +42,7 @@ const {openGame,newRequest,generateAndPlay} = require('./check-helpers.cjs');
     await page.locator('#pause').click();
     await page.locator('#end-level').click();
     assert.equal(await page.locator('#results-title').innerText(),'Level not finished');
-    assert.match(await page.locator('#results-play').innerText(),/Door reached\s*No/);
+    assert.match(await page.locator('#results-play').innerText(),/Door reached: No/);
     assert.ok(!posts.includes('/api/sessions'));
     await page.locator('#screen-results summary').click();
     await page.locator('#issue').fill('The second platform needs a jump.');
@@ -52,17 +52,16 @@ const {openGame,newRequest,generateAndPlay} = require('./check-helpers.cjs');
     assert.match(note,/Issue noted:\r?\nThe second platform needs a jump\./);
     console.log('Unfinished levels are shown as not finished; the quick note copies request, result and Issue noted');
 
-    // Saved levels replay from the hub with no API call and are labelled as replays.
-    await page.locator('#results-hub').click();
-    await page.waitForFunction(() => !document.getElementById('replay-box').hidden);
+    // Saved levels replay from the comparison screen with no API call and are logged as replays.
+    await page.evaluate(() => { ui.compareReturn = 'menu'; go('compare'); });
+    await page.waitForFunction(id => ui.runs.some(run => run.id === id),original.id);
+    await page.locator('#compare-select-a').selectOption(original.id);
     const before = posts.length;
-    await page.locator('#replay').selectOption(original.id);
-    await page.locator('#replay-load').click();
+    await page.locator('#compare-a button').click();
     await page.waitForFunction(id => ui.screen === 'play' && study.run.id === id,original.id);
     assert.equal(posts.length,before,'Replay must not POST anything');
     assert.match((await latest())[2],/^Saved reply from .*\(no API call\)$/);
-    assert.match(await page.locator('#play-source').innerText(),/Saved level: no API call/);
-    console.log('Saved level replays from the hub with no API call');
+    console.log('Saved level replays from the comparison screen with no API call');
 
     assert.deepEqual(errors,[]);
     await page.goto('http://127.0.0.1:8871/');

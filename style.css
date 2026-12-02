@@ -88,3 +88,9 @@ table.log th, table.log td { border: 1px solid var(--line); padding: 4px 6px; te
   table.form th { padding-right: 12px; }
   table.log { display: block; overflow-x: auto; }
 }
+
+.key-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 10px; }
+.key-form label { min-width: 64px; font-weight: 600; }
+.key-form input { flex: 1 1 180px; min-width: 0; }
+.key-form .note { flex-basis: 100%; margin: 0; }
+.model-off { opacity: .6; }

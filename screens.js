@@ -172,15 +172,17 @@ function renderModels(config) {
   for (const model of config.models || []) {
     const input = Object.assign(document.createElement('input'),{type:'radio', name:'model', value:model.id, checked:model.id === config.model});
     const label = document.createElement('label');
-    label.append(input,' ' + model.label);
+    label.dataset.model = model.id;
+    label.append(input,' ' + model.label,Object.assign(document.createElement('span'),{className:'model-key note'}));
     el('model-choices').append(label,document.createElement('br'));
   }
 }
+el('model-choices').addEventListener('change',() => { if (study.config) showConnection(); });
 function renderModel() { if (study.config) showConnection(); }
 el('model-back').addEventListener('click',() => go('request'));
 el('model-settings').addEventListener('click',() => { ui.settingsReturn = 'model'; go('settings'); });
 el('generate').addEventListener('click',() => {
-  if (study.busy || study.reviewing || !study.config?.configured) return;
+  if (study.busy || study.reviewing || !modelReady()) return;
   go('preview');
   generateLevel();
 });

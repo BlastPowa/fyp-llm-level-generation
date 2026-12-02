@@ -21,6 +21,12 @@ const plural = (n,word) => n + ' ' + word + (n === 1 ? '' : 's');
 const checked = name => document.querySelector('input[name="' + name + '"]:checked')?.value;
 const difficulty = () => checked('difficulty') || 'medium';
 const selectedModel = () => checked('model') || study.config?.model;
+// The company behind a model, and whether its key is saved.
+const providerOf = model => {
+  const id = (study.config?.models || []).find(choice => choice.id === model)?.provider;
+  return (study.config?.providers || []).find(provider => provider.id === id);
+};
+const modelReady = () => !!providerOf(selectedModel())?.configured;
 // Play only runs on the gameplay screen, after the player has pressed Start, with nothing else in the way.
 function canPlay() {
   return typeof ui !== 'undefined' && ui.screen === 'play' && !ui.paused &&
@@ -109,12 +115,13 @@ function logRun(run,result) {
 }
 function setBusy(busy) {
   study.busy = busy;
-  for (const id of ['restart','connect','forget-key','request','api-key','platforms','lava-count',
+  for (const input of document.querySelectorAll('.key-form input,.key-form button')) input.disabled = busy;
+  for (const id of ['restart','request','platforms','lava-count',
     'rising','moving','accept','reject','reject-confirm','regenerate','retry-generation','rating-save','surprise',
     'results-replay']) el(id).disabled = busy;
   for (const input of document.querySelectorAll('input[name="difficulty"],input[name="model"]')) input.disabled = busy;
   el('door').disabled = busy || el('rising').checked;
-  el('generate').disabled = busy || !study.config?.configured;
+  el('generate').disabled = busy || !modelReady();
   el('generate').textContent = busy ? 'Generating…' : 'Generate level';
 }
 function newSession(run) {
@@ -466,7 +473,7 @@ const game = new Phaser.Game({
 function scene() { return game.scene.getScene('Gameplay'); }
 
 async function generateLevel(feedback='') {
-  if (study.busy || study.reviewing || !study.config?.configured) return;
+  if (study.busy || study.reviewing || !modelReady()) return;
   const picked = choices();
   const level = difficulty();
   const base = buildPrompt(picked,level);
@@ -479,7 +486,7 @@ async function generateLevel(feedback='') {
   if (scene()?.message && !scene().ended) scene().message.setText('Waiting for ' + modelLabel(model) + '…').setVisible(true);
   setPreview('loading',{model,difficulty:level});
   el('note-prompt').textContent = prompt;
-  el('note-result').textContent = 'Waiting for ' + study.config.provider_name + '…';
+  el('note-result').textContent = 'Waiting for ' + modelLabel(model) + '…';
   el('note-status').textContent = '';
   tell('Generating a level with ' + modelLabel(model) + '… ' + limitations);
   try {
@@ -498,7 +505,7 @@ async function generateLevel(feedback='') {
     } else {
       const message = run.status === 'api_error'
         ? apiIssue(run.error || 'The API did not return a level.')
-        : study.config.provider_name + ' returned a layout that could not be loaded. ' + (run.validation_errors || []).join(' ') + ' Your previous level is unchanged.';
+        : modelLabel(model) + ' returned a layout that could not be loaded. ' + (run.validation_errors || []).join(' ') + ' Your previous level is unchanged.';
       tell(message,true);
       setPreview(run.status === 'api_error' ? 'error' : 'invalid',{run,model,difficulty:level,message});
       el('note-result').textContent = modelNote + message +
@@ -622,46 +629,71 @@ async function loadSaved(id) {
     setBusy(false);
   }
 }
-function connectionText(config) {
-  return config.storage_error || (config.configured
-    ? (config.key_saved ? 'Key saved encrypted on this PC.' : 'Key set for this session.')
-    : 'No API key saved.');
+function connectionText(provider) {
+  return provider.storage_error || (provider.configured
+    ? (provider.key_saved ? 'Key saved encrypted on this PC.' : 'Key set for this session.')
+    : 'No key saved.');
+}
+// One small form per company: Claude, OpenAI and Gemini keys are kept apart.
+function renderKeys(config) {
+  el('key-rows').replaceChildren();
+  for (const provider of config.providers || []) {
+    const form = Object.assign(document.createElement('form'),{className:'key-form'});
+    form.dataset.provider = provider.id;
+    const label = Object.assign(document.createElement('label'),{htmlFor:'key-' + provider.id, textContent:provider.name});
+    const input = Object.assign(document.createElement('input'),{id:'key-' + provider.id, type:'password',
+      autocomplete:'off', spellcheck:false, placeholder:provider.key_hint});
+    const save = Object.assign(document.createElement('button'),{type:'submit', className:'primary', textContent:'Save key'});
+    const forget = Object.assign(document.createElement('button'),{type:'button', textContent:'Forget'});
+    const status = Object.assign(document.createElement('p'),{className:'note', id:'key-status-' + provider.id});
+    form.append(label,input,save,forget,status);
+    form.addEventListener('submit',event => { event.preventDefault(); saveKey(provider.id,input.value); });
+    forget.addEventListener('click',() => forgetKey(provider.id));
+    el('key-rows').append(form);
+  }
 }
 function showConnection() {
   const config = study.config;
-  el('connection-status').textContent = connectionText(config);
-  el('provider-name').textContent = config.provider_name;
-  el('not-configured').hidden = config.configured;
-  el('generate').disabled = study.busy || !config.configured;
-}
-async function saveSetup(key) {
-  if (study.busy) return;
-  setBusy(true);
-  try {
-    const result = await api('/api/configure',{key,model:selectedModel()});
-    Object.assign(study.config,result);
-    if (key) el('api-key').value = '';
-    tell(result.configured ? 'Key saved. Ready to generate.' : 'Add your ' + result.provider_name + ' API key.');
-  } catch (error) {
-    el('connection-status').textContent = error.message;
-    tell(error.message,true);
+  for (const provider of config.providers || []) {
+    const status = el('key-status-' + provider.id);
+    if (status) status.textContent = connectionText(provider);
   }
-  finally { setBusy(false); showConnection(); }
+  for (const label of document.querySelectorAll('#model-choices label')) {
+    const ready = !!providerOf(label.dataset.model)?.configured;
+    label.classList.toggle('model-off',!ready);
+    label.querySelector('.model-key').textContent = ready ? '' : ' (no key yet)';
+  }
+  const provider = providerOf(selectedModel());
+  el('not-configured-text').textContent = 'No ' + (provider?.name || '') + ' API key saved, so this model cannot make levels.';
+  el('not-configured').hidden = modelReady();
+  el('generate').disabled = study.busy || !modelReady();
 }
-el('gpt-settings').addEventListener('submit',event => {
-  event.preventDefault();
-  saveSetup(el('api-key').value);
-});
-el('forget-key').addEventListener('click',async () => {
+async function saveKey(provider,key) {
   if (study.busy) return;
   setBusy(true);
   try {
-    Object.assign(study.config,await api('/api/forget-key',{}));
-    el('api-key').value = '';
-    tell('Saved key removed. Add a key to generate again.');
+    Object.assign(study.config,await api('/api/configure',{provider,key,model:selectedModel()}));
+    if (key) el('key-' + provider).value = '';
+    const name = study.config.providers.find(row => row.id === provider).name;
+    tell(key ? name + ' key saved.' : 'Add a ' + name + ' key first.');
+  } catch (error) {
+    el('key-status-' + provider).textContent = error.message;
+    tell(error.message,true);
+    setBusy(false);
+    return;
+  }
+  setBusy(false); showConnection();
+}
+async function forgetKey(provider) {
+  if (study.busy) return;
+  setBusy(true);
+  try {
+    Object.assign(study.config,await api('/api/forget-key',{provider}));
+    el('key-' + provider).value = '';
+    tell('Saved key removed.');
   } catch (error) { tell(error.message,true); }
   finally { setBusy(false); showConnection(); }
-});
+}
 el('copy-note').addEventListener('click',async () => {
   const text = 'Request:\n' + el('note-prompt').textContent + '\n\nResult:\n' +
     el('note-result').textContent + '\n\nIssue noted:\n' + el('issue').value;
@@ -693,13 +725,12 @@ game.events.once('ready',() => {
   api('/api/status').then(config => {
     study.config = config;
     if (!config.rules || !config.baseline) throw new Error('Restart the local server with Start-Game.cmd.');
-    el('key-label').textContent = config.provider_name + ' API key';
-    el('api-key').placeholder = config.provider === 'openai' ? 'sk-…' : 'sk-ant-…';
+    renderKeys(config);
     renderModels(config);
     startRun({id:'baseline',layout:config.baseline},'practice');
     setBusy(false);
     showConnection();
     onConfigReady();
-    tell(config.configured ? 'Ready.' : 'No API key saved yet. Add one in Settings to generate levels.');
+    tell(config.providers.some(provider => provider.configured) ? 'Ready.' : 'No API key saved yet. Add one in Settings to generate levels.');
   }).catch(error => tell(error.message,true));
 });

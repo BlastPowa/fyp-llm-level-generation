@@ -48,10 +48,9 @@
       <tr><th><label for="text-size">Text size</label></th>
         <td><select id="text-size"><option value="normal">Normal</option><option value="large">Large</option></select></td></tr>
       <tr><th>Camera</th><td>Fixed side view</td></tr>
-      <tr><th><label id="key-label" for="api-key">Claude API key</label></th>
-        <td><form id="gpt-settings"><input id="api-key" type="password" autocomplete="off" spellcheck="false">
-          <button id="connect" class="primary" type="submit">Save key</button> <button id="forget-key" type="button">Forget key</button></form>
-          <p class="note"><span id="provider-name">Claude</span>: <span id="connection-status"></span> The key is stored encrypted on this PC, never in the page.</p></td></tr>
+      <tr><th>API keys</th>
+        <td><div id="key-rows"></div>
+          <p class="note">Add a key for each company whose models you want to test. Keys are stored encrypted on this PC, never in the page.</p></td></tr>
     </table>
     <div class="buttons"><button id="settings-back" type="button">Back</button></div>
   </section>
@@ -101,7 +100,7 @@
           <label><input type="radio" name="difficulty" value="hard"> Hard</label></td></tr>
     </table>
     <p class="note">Later levels should get harder while keeping the same world.</p>
-    <p id="not-configured" class="note" hidden>No API key saved, so levels cannot be generated. <button id="model-settings" type="button">Open settings</button></p>
+    <p id="not-configured" class="note" hidden><span id="not-configured-text">No API key saved for this model, so it cannot make levels.</span> <button id="model-settings" type="button">Open settings</button></p>
     <div class="buttons"><button id="model-back" type="button">Back</button><button id="generate" class="primary" type="button" disabled>Generate level</button></div>
   </section>
 

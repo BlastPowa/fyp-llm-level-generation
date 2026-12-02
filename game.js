@@ -30,7 +30,7 @@ function canPlay() {
 function choices() {
   const number = id => el(id).value === '' ? null : Number(el(id).value);
   return {platforms:number('platforms'), lava:number('lava-count'), rising_lava:el('rising').checked,
-    trick_platforms:el('tricks').checked, door:el('door').value, notes:el('request').value.trim()};
+    moving_platforms:el('moving').checked, door:el('door').value, notes:el('request').value.trim()};
 }
 function buildPrompt(c=choices(),level=difficulty()) {
   const parts = [];
@@ -38,7 +38,7 @@ function buildPrompt(c=choices(),level=difficulty()) {
   if (c.lava !== null) parts.push(c.lava === 0 ? 'no lava pits' : plural(c.lava,'lava pit'));
   return 'Create ' + (level === 'easy' ? 'an ' : 'a ') + level + ' level' + (parts.length ? ' with ' + parts.join(' and ') : '') + '.' +
     (c.rising_lava ? ' Add full-floor rising lava that starts when the player moves.' : ' No rising lava.') +
-    (c.trick_platforms ? ' Add trick platforms that dodge before landing.' : ' No trick platforms.') +
+    (c.moving_platforms ? ' Make some platforms move on their own.' : ' Keep every platform still.') +
     (c.door === 'high' ? ' Put the door high up on a ledge.' : ' Keep the door at its normal height.') +
     (c.notes ? ' Extra notes: ' + c.notes : '');
 }
@@ -50,12 +50,16 @@ function syncForm() {
 function asked(c) {
   return [c.platforms === null ? 'any platforms' : plural(c.platforms,'platform'),
     c.lava === null ? 'any lava pits' : plural(c.lava,'lava pit'),
-    c.rising_lava ? 'rising lava' : 'no rising lava', c.trick_platforms ? 'trick platforms' : 'no trick platforms',
+    c.rising_lava ? 'rising lava' : 'no rising lava', c.moving_platforms ? 'moving platforms' : 'no moving platforms',
     c.door === 'high' ? 'high door' : 'normal door'].join(', ');
+}
+function movingCount(layout) {
+  return layout.platforms.filter(box => box.move && box.move.axis !== 'none').length;
 }
 function returned(layout) {
   return [plural(layout.platforms.length,'platform'), plural(layout.lava.length,'lava pit'),
-    layout.rising_lava?.enabled ? 'rising lava' : 'no rising lava', layout.trick_platforms ? 'trick platforms' : 'no trick platforms',
+    layout.rising_lava?.enabled ? 'rising lava' : 'no rising lava',
+    movingCount(layout) ? plural(movingCount(layout),'moving platform') : 'no moving platforms',
     layout.exit_y < 412 ? 'high door' : 'normal door'].join(', ');
 }
 function sendFeedback(body,runId=study.run.id) {
@@ -77,7 +81,7 @@ function savedDate(iso) {
 }
 function countText(layout) {
   return plural(layout.platforms.length,'platform') + ', ' + plural(layout.lava.length,'lava pit') +
-    (layout.rising_lava?.enabled ? ', rising lava' : '') + (layout.trick_platforms ? ', trick platforms' : '');
+    (layout.rising_lava?.enabled ? ', rising lava' : '') + (movingCount(layout) ? ', ' + plural(movingCount(layout),'moving platform') : '');
 }
 function replyText(run) {
   const usage = run.usage || {};
@@ -106,7 +110,7 @@ function logRun(run,result) {
 function setBusy(busy) {
   study.busy = busy;
   for (const id of ['restart','connect','forget-key','request','api-key','platforms','lava-count',
-    'rising','tricks','accept','reject','reject-confirm','regenerate','retry-generation','rating-save','surprise',
+    'rising','moving','accept','reject','reject-confirm','regenerate','retry-generation','rating-save','surprise',
     'results-replay']) el(id).disabled = busy;
   for (const input of document.querySelectorAll('input[name="difficulty"],input[name="model"]')) input.disabled = busy;
   el('door').disabled = busy || el('rising').checked;
@@ -136,7 +140,8 @@ function startRun(run,source=study.source) {
     : run.layout.title + '. Try reaching the door.';
 }
 function describeLayout(layout) {
-  const platforms = layout.platforms.map((p,i) => 'Platform ' + (i+1) + ': centre (' + p.x + ', ' + p.y + '), size ' + p.width + ' × ' + p.height + '.');
+  const platforms = layout.platforms.map((p,i) => 'Platform ' + (i+1) + ': centre (' + p.x + ', ' + p.y + '), size ' + p.width + ' × ' + p.height +
+    (p.move && p.move.axis !== 'none' ? ', moves ' + (p.move.axis === 'x' ? 'side to side' : 'up and down') + ' ' + p.move.distance + ' px each way at ' + p.move.speed + ' px/s' : '') + '.');
   const lava = layout.lava.map((p,i) => 'Lava pit ' + (i+1) + ': centre x=' + p.x + ', width ' + p.width + '.');
   const flood = layout.rising_lava;
   const floodNote = flood?.enabled
@@ -145,7 +150,6 @@ function describeLayout(layout) {
   return layout.title + '\n' + layout.platforms.length + ' platforms; ' + layout.lava.length + ' short lava pits.\n' +
     [...platforms,...lava].join('\n') + '\n' + floodNote + '\nDoor centre y=' +
     (layout.exit_y ?? 412) + '.\n' +
-    (layout.trick_platforms ? 'Trick platforms: hidden platforms dodge before landing; the same layout repeats the same tricks on retries.' : 'Trick platforms off.') +
     '\nPlayability still needs checking.';
 }
 function unsupportedChanges(prompt) {
@@ -183,25 +187,15 @@ class Gameplay extends Phaser.Scene {
     this.addSolid('ground',480,500,960,80);
     // Each piece of the reply and the objects made from it, so the preview can show the level being built.
     this.pieces = [];
+    this.movers = [];
     layout.platforms.forEach((box,i) => {
-      const block = this.addSolid('platform-' + (i+1),box.x,box.y,box.width,box.height);
-      this.pieces.push({text:'platform ' + (i+1) + ': x ' + box.x + ', y ' + box.y + ', ' + box.width + ' × ' + box.height,
-        x:box.x, y:box.y-box.height/2-6, objects:[block,block.cap]});
+      const name = 'platform-' + (i+1);
+      const moves = box.move && box.move.axis !== 'none';
+      const block = moves ? this.addMover(name,box) : this.addSolid(name,box.x,box.y,box.width,box.height);
+      const how = !moves ? '' : box.move.axis === 'x' ? ' (moves side to side)' : ' (moves up and down)';
+      this.pieces.push({text:'Platform ' + (i+1) + how, tag:'Platform ' + (i+1) + (!moves ? '' : box.move.axis === 'x' ? ' ↔' : ' ↕'), x:box.x, y:box.y-box.height/2-(moves && box.move.axis === 'y' ? box.move.distance : 0)-6,
+        objects:moves ? [block.track,block,block.cap] : [block,block.cap]});
     });
-    this.trickMoves = 0;
-    // Seeded from the layout: the same level always picks the same trick platforms and the same dodges,
-    // so a player can learn it across retries.
-    this.trickSeed = JSON.stringify(layout);
-    this.trickRandom = new Phaser.Math.RandomDataGenerator([this.trickSeed]);
-    this.trickPlatforms = [];
-    if (layout.trick_platforms) {
-      const candidates = layout.platforms.map((box,i) => this.namedObjects.get('platform-' + (i+1)));
-      for (let i=candidates.length-1; i>0; i--) {
-        const j = this.trickRandom.between(0,i);
-        [candidates[i],candidates[j]] = [candidates[j],candidates[i]];
-      }
-      this.trickPlatforms = candidates.slice(0,this.trickRandom.between(1,Math.min(2,candidates.length) || 1));
-    }
     layout.lava.forEach((strip,i) => {
       // The deadly area is the same 14 px band as before; only the drawing is a pool.
       const lava = this.add.rectangle(strip.x,453,strip.width,14,0xf16c45,0);
@@ -210,7 +204,7 @@ class Gameplay extends Phaser.Scene {
       this.namedObjects.set(lava.name,lava);
       this.hazards.add(lava);
       const pool = this.paintPool(strip.x,strip.width);
-      this.pieces.push({text:'lava ' + (i+1) + ': x ' + strip.x + ', width ' + strip.width, x:strip.x, y:530, objects:[lava,pool]});
+      this.pieces.push({text:'Lava pool ' + (i+1), x:strip.x, y:530, objects:[lava,pool]});
     });
     const door = {...rules.exit,y:layout.exit_y ?? rules.exit.y};
     if (this.flood?.enabled) {
@@ -229,7 +223,7 @@ class Gameplay extends Phaser.Scene {
     this.exit.setName('door');
     this.namedObjects.set('door',this.exit);
     doorParts.push(this.exit,this.add.text(door.x,door.y-62,'EXIT',{fontFamily:'Arial',fontSize:'12px',color:'#345b63'}).setOrigin(.5));
-    this.pieces.push({text:'door: y ' + door.y + (doorParts.length > 4 ? ' (on a ledge)' : ''), x:door.x, y:door.y-72, objects:doorParts});
+    this.pieces.push({text:doorParts.length > 4 ? 'Door (high ledge)' : 'Door', tag:'Door', x:door.x, y:door.y-72, objects:doorParts});
     // The 48 px sprite is placed with its feet on the ground, or on the start ledge when the lava rises.
     const floor = this.flood?.enabled ? rules.rising_lava.start_ledge.top : rules.world.ground_y;
     this.player = this.physics.add.sprite(rules.player.spawn_x,floor-24,'player').setTint(0x4ca9bf).setDepth(5);
@@ -243,11 +237,12 @@ class Gameplay extends Phaser.Scene {
       }).setOrigin(1,0).setDepth(6);
       this.paintFlood();
       const start = this.namedObjects.get('start-ledge');
-      this.pieces.push({text:'rising lava: ' + this.flood.speed + ' px/s, up to ' + this.flood.max_height + ' px',
-        x:480, y:rules.world.ground_y-8, objects:[this.floodGraphics,this.floodLabel,start,start.cap]});
+      this.pieces.push({text:'Rising lava',
+        x:480, y:rules.world.ground_y-8, objects:[this.floodGraphics,start,start.cap]});
     }
-    this.pieces.push({text:'player start', x:this.player.x, y:this.player.y+62, objects:[this.player]});
+    this.pieces.push({text:'Player start', x:this.player.x, y:this.player.y+62, objects:[this.player]});
     this.physics.add.collider(this.player,this.solids);
+    this.physics.add.collider(this.player,this.movers);
     this.physics.add.overlap(this.player,this.hazards,() => this.endLevel('death'));
     // The door overlap is the only completion signal.
     this.physics.add.overlap(this.player,this.exit,() => this.endLevel('completed'));
@@ -269,12 +264,13 @@ class Gameplay extends Phaser.Scene {
 
   buildLevel() {
     study.builtRun = study.run.id;
+    this.floodLabel?.setVisible(false);
     el('build-log').replaceChildren();
     this.labels = [];
     for (const piece of this.pieces) for (const object of piece.objects) { object.fullAlpha = object.alpha; object.setAlpha(0); }
     this.pieces.forEach((piece,i) => this.time.delayedCall(400+i*380,() => {
       for (const object of piece.objects) object.setAlpha(object.fullAlpha);
-      const label = this.add.text(piece.x,piece.y,piece.text,{
+      const label = this.add.text(piece.x,piece.y,piece.tag || piece.text,{
         fontFamily:'Arial',fontSize:'19px',color:'#203e48',backgroundColor:'#fff8df',padding:{x:6,y:3}
       }).setOrigin(.5,1).setDepth(7);
       label.setX(Phaser.Math.Clamp(piece.x,label.width/2+4,956-label.width/2));
@@ -344,39 +340,33 @@ class Gameplay extends Phaser.Scene {
     return object;
   }
 
-  updateTricks() {
-    const body = this.player.body;
-    if (body.blocked.down || body.velocity.y < -100) return;
-    for (const platform of this.trickPlatforms) {
-      if (platform.dodged) continue;
-      const gap = platform.y-platform.height/2-body.bottom;
-      if (gap<3 && Math.abs(body.velocity.y)<10) continue;
-      const predictedX = body.center.x+body.velocity.x*.20;
-      if (gap < 0 || gap > 80 || Math.abs(predictedX-platform.x) > platform.width/2+8) continue;
-      platform.dodged = true;
-      // Each platform has its own seeded sequence, so its dodge does not depend on the order platforms are reached.
-      const random = new Phaser.Math.RandomDataGenerator([this.trickSeed + platform.name]);
-      for (let attempt=0; attempt<8; attempt++) {
-        const direction = random.frac()<.5 ? -1 : 1;
-        const x = Phaser.Math.Clamp(platform.x+direction*random.between(56,90),
-          160+platform.width/2,800-platform.width/2);
-        const y = Phaser.Math.Clamp(platform.y+random.between(-12,12),
-          110+platform.height/2,460-platform.height/2);
-        if (Math.abs(x-platform.x)<30) continue;
-        const overlaps = [...this.namedObjects.values()].some(other =>
-          other !== platform && other.name.startsWith('platform-') &&
-          Math.abs(x-other.x)<(platform.width+other.width)/2 &&
-          Math.abs(y-other.y)<(platform.height+other.height)/2);
-        if (overlaps) continue;
-        this.trickMoves++;
-        this.tweens.add({targets:platform,x,y,duration:random.between(160,280),
-          delay:random.between(0,80),ease:'Cubic.Out',
-          onUpdate:() => {
-            platform.body.updateFromGameObject();
-            platform.cap.setPosition(platform.x,platform.y-platform.height/2+2);
-          }});
-        break;
-      }
+  // A moving platform: a physics body with no gravity that nothing can push, so it carries the player standing on it.
+  addMover(name,box) {
+    const {axis,distance} = box.move;
+    // A faint track shows the whole path, in the preview and while playing.
+    const track = this.add.rectangle(box.x,box.y,box.width+(axis === 'x' ? 2*distance : 0),box.height+(axis === 'y' ? 2*distance : 0))
+      .setStrokeStyle(2,0x2f6f73,.45).setFillStyle(0x73d2b4,.12);
+    const object = this.add.tileSprite(box.x,box.y,box.width,box.height,'brick').setTint(0x526c7a).setName(name);
+    this.physics.add.existing(object);
+    object.body.setAllowGravity(false).setImmovable(true);
+    object.cap = this.add.rectangle(box.x,box.y-box.height/2+2,box.width,4,0x73d2b4);
+    object.track = track;
+    object.move = {...box.move, home:axis === 'x' ? box.x : box.y, direction:1};
+    this.movers.push(object);
+    this.namedObjects.set(name,object);
+    return object;
+  }
+
+  // Back and forth between home-distance and home+distance at a steady speed.
+  updateMovers() {
+    for (const m of this.movers) {
+      const {axis,distance,speed,home} = m.move;
+      const at = axis === 'x' ? m.x : m.y;
+      if (at >= home+distance) m.move.direction = -1;
+      if (at <= home-distance) m.move.direction = 1;
+      if (axis === 'x') m.body.setVelocity(m.move.direction*speed,0);
+      else m.body.setVelocity(0,m.move.direction*speed);
+      m.cap.setPosition(m.x,m.y-m.height/2+2);
     }
   }
 
@@ -412,6 +402,7 @@ class Gameplay extends Phaser.Scene {
     this.time.removeAllEvents();
     for (const label of this.labels) label.destroy();
     this.labels = null;
+    this.floodLabel?.setVisible(true);
     for (const piece of this.pieces) for (const object of piece.objects) object.setAlpha(object.fullAlpha);
   }
   endLevel(outcome) {
@@ -464,7 +455,7 @@ class Gameplay extends Phaser.Scene {
     if (left !== right) this.player.setFlipX(left);
     if (jump && this.player.body.blocked.down) this.player.setVelocityY(study.config.rules.player.jump_velocity);
     this.updateFlood(delta);
-    if (!this.ended) this.updateTricks();
+    if (!this.ended) this.updateMovers();
   }
 }
 const game = new Phaser.Game({
@@ -598,7 +589,7 @@ el('rating-save').addEventListener('click',async () => {
     el('rating-status').textContent = 'The rating could not be saved: ' + error.message;
   }
 });
-for (const id of ['platforms','lava-count','door','rising','tricks','request']) {
+for (const id of ['platforms','lava-count','door','rising','moving','request']) {
   el(id).addEventListener(id === 'request' ? 'input' : 'change',syncForm);
 }
 for (const input of document.querySelectorAll('input[name="difficulty"]')) input.addEventListener('change',syncForm);

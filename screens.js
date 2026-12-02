@@ -157,8 +157,8 @@ el('surprise').addEventListener('click',() => {
   el('platforms').value = pick(['3','4','5']);
   el('lava-count').value = pick(['1','2']);
   el('door').value = pick(['normal','high']);
-  el('rising').checked = Math.random() < .3;
-  el('tricks').checked = Math.random() < .3;
+  el('rising').checked = Math.random() < .7;
+  el('moving').checked = Math.random() < .5;
   el('request').value = pick(['Let me reach the door with a few simple jumps.','Make the last jump the hardest.',
     'Use the platforms to climb over the lava.']);
   syncForm();
@@ -257,7 +257,7 @@ function resumeGame() {
   game.input.keyboard.enabled = true;
   if (scene()?.player) scene().resumePlay();
 }
-// Retry keeps the same layout and the same trick platforms.
+// Retry keeps the same layout; moving platforms start again from where they began.
 function retryLevel() {
   if (study.busy) return;
   ui.paused = false;
@@ -309,7 +309,7 @@ function renderResults() {
 }
 el('results-hub').addEventListener('click',() => go('hub'));
 el('results-replay').addEventListener('click',() => {
-  // Same layout and trick platforms, new counters. No API call.
+  // Same layout, new counters. No API call.
   startRun(study.run,study.source);
   go('play');
 });
@@ -421,7 +421,15 @@ function drawLayout(canvas,layout) {
   g.fillStyle = '#eaf3e6'; g.fillRect(110,105,150,24); g.fillRect(615,135,170,24);
   g.fillStyle = '#aacbbc'; g.fillRect(0,425,960,35);
   bricks(480,500,960,80);
-  for (const p of layout.platforms) bricks(p.x,p.y,p.width,p.height);
+  for (const p of layout.platforms) {
+    // A moving platform shows its whole path as a faint track, as in the game.
+    if (p.move && p.move.axis !== 'none') {
+      const w = p.width+(p.move.axis === 'x' ? 2*p.move.distance : 0), h = p.height+(p.move.axis === 'y' ? 2*p.move.distance : 0);
+      g.fillStyle = 'rgba(115,210,180,.12)'; g.fillRect(p.x-w/2,p.y-h/2,w,h);
+      g.strokeStyle = 'rgba(47,111,115,.45)'; g.lineWidth = 2; g.strokeRect(p.x-w/2,p.y-h/2,w,h);
+    }
+    bricks(p.x,p.y,p.width,p.height);
+  }
   // Lava pools, drawn as paintPool() in game.js
   for (const {x,width} of layout.lava) {
     const left = x-width/2;

@@ -220,38 +220,6 @@ el('surprise').addEventListener('click',() => {
   saveDraft();
   tell('Request filled in. Change anything you like before you continue.');
 });
-// Study requests: four fixed requests from easy to hard. Every model gets the same wording, so runs can be compared.
-const STUDY = [
-  {id:'S1', difficulty:'easy', platforms:'3', lava:'1', door:'normal', rising:false, tricks:false},
-  {id:'S2', difficulty:'medium', platforms:'4', lava:'2', door:'high', rising:false, tricks:false},
-  {id:'S3', difficulty:'hard', platforms:'5', lava:'3', door:'high', rising:false, tricks:true},
-  {id:'S4', difficulty:'hard', platforms:'5', lava:'2', door:'high', rising:true, tricks:false}
-];
-const studyChoices = r => ({platforms:Number(r.platforms), lava:Number(r.lava), rising_lava:r.rising,
-  trick_platforms:r.tricks, door:r.door, notes:''});
-function studyLabel(r) {
-  return 'Study ' + r.id.slice(1) + ' · ' + TITLE[r.difficulty] + ': ' + plural(Number(r.platforms),'platform') + ', ' +
-    plural(Number(r.lava),'lava pit') + (r.rising ? ', rising lava' : '') + (r.tricks ? ', trick platforms' : '') +
-    (r.door === 'high' ? ', high door' : '');
-}
-for (const r of STUDY) el('study-request').add(new Option(studyLabel(r),r.id));
-// Called by syncForm: puts the study request's values back in the form and returns it, or null for the player's own request.
-function applyStudyRequest() {
-  const r = STUDY.find(item => item.id === el('study-request').value);
-  el('study-note').hidden = !r;
-  el('study-request').disabled = study.busy;
-  if (!r) return null;
-  el('platforms').value = r.platforms;
-  el('lava-count').value = r.lava;
-  el('door').value = r.door;
-  el('rising').checked = r.rising;
-  el('tricks').checked = r.tricks;
-  el('request').value = '';
-  const radio = document.querySelector('input[name="difficulty"][value="' + r.difficulty + '"]');
-  if (radio) radio.checked = true;
-  return r;
-}
-el('study-request').addEventListener('change',() => { syncForm(); saveDraft(); });
 el('request-back').addEventListener('click',() => go(ui.requestReturn === 'menu' && !hasProgress() ? 'menu' : 'hub'));
 el('request-next').addEventListener('click',() => go('model'));
 
@@ -285,15 +253,7 @@ function renderModels(config) {
   if (radio) radio.checked = true;
   for (const input of box.querySelectorAll('input')) input.addEventListener('change',saveDraft);
 }
-function blindPick() {
-  const models = (study.config?.models || []).map(model => model.id);
-  return store.prefs.blind && models.length ? models[Math.floor(Math.random()*models.length)] : null;
-}
-el('blind').checked = Boolean(store.prefs.blind);
-el('blind').addEventListener('change',() => { store.prefs.blind = el('blind').checked; save(); });
 function renderModel() {
-  el('model-fieldset').hidden = Boolean(store.prefs.blind);
-  el('blind-note').hidden = !store.prefs.blind;
   const c = campaign(), i = currentIndex();
   el('model-stage').textContent = stageLabel();
   const target = c && i >= 0 ? c.stages[i].target : null;
@@ -330,14 +290,13 @@ function setPreview(state,info={}) {
   el('preview-checks').replaceChildren(...checks.map(([result,text]) => {
     const li = document.createElement('li'); li.dataset.result = result; li.textContent = text; return li;
   }));
-  const facts = [['Requested difficulty',TITLE[info.difficulty] || info.difficulty || '–'],
-    ['Model',study.hideModel ? 'Hidden until you rate the level' : info.model || '–']];
+  const facts = [['Requested difficulty',TITLE[info.difficulty] || info.difficulty || '–'],['Model',info.model || '–']];
   if (run && state !== 'loading') facts.push(['Reply',replyText(run)]);
   if (run?.layout && ['review','accepted','rejected'].includes(state)) facts.push(['Returned',countText(run.layout)]);
   el('preview-facts').replaceChildren(...facts.flatMap(([k,v]) => [
     Object.assign(document.createElement('dt'),{textContent:k}), Object.assign(document.createElement('dd'),{textContent:v})]));
   el('preview-message').textContent = {
-    loading:'Asking ' + shownModel(info.model) + ' for a level. This usually takes a few seconds.',
+    loading:'Asking ' + modelLabel(info.model) + ' for a level. This usually takes a few seconds.',
     review:'The reply passed the checks and is shown on the left. It is locked until you accept it.',
     accepted:'You accepted this level. The checks do not prove the door can be reached: play it to find out.',
     rejected:'You rejected it (' + (info.reason || '') + '). Your previous level is back.',
@@ -345,7 +304,7 @@ function setPreview(state,info={}) {
     error:info.message || 'No level was returned.'
   }[state] || '';
   el('preview-cover').hidden = state !== 'loading';
-  el('preview-cover-text').textContent = 'Generating with ' + shownModel(info.model) + '…';
+  el('preview-cover-text').textContent = 'Generating with ' + modelLabel(info.model) + '…';
   el('preview-caption').textContent = {
     review:'Returned level: ' + (run?.layout?.title || '') + '.',
     accepted:'Accepted level: ' + (run?.layout?.title || '') + '.',
@@ -379,7 +338,7 @@ function renderPlay() {
   const run = study.run, i = stageOf(run.id);
   el('play-title').textContent = run.id === 'baseline' ? 'Practice level · Reach the door'
     : (i >= 0 ? 'Level ' + (i+1) + ' · ' : 'Saved level · ') + run.layout.title;
-  el('play-source').textContent = {practice:'Practice: hand-written', new:'New level from ' + shownModel(run.returned_model || run.requested_model),
+  el('play-source').textContent = {practice:'Practice: hand-written', new:'New level from ' + modelLabel(run.returned_model || run.requested_model),
     replay:'Saved level: no API call'}[study.source] || '';
   el('leave-play').textContent = ui.playReturn === 'compare' ? 'Back to comparison' : 'Return to hub';
   updateHud();
@@ -460,8 +419,7 @@ function renderResults() {
   facts(el('results-level'),[
     ['Level',run.layout.title],
     ['Source',baseline ? 'Practice level, hand-written' : study.source === 'replay' ? 'Saved level from ' + savedDate(run.created_at) + ' (no API call)' : 'New level, generated this session'],
-    ['Model',baseline ? 'None' : study.hideModel ? 'Hidden until you save your rating'
-      : modelLabel(run.returned_model || run.requested_model) + ' (' + (run.returned_model || run.requested_model) + ')'],
+    ['Model',baseline ? 'None' : modelLabel(run.returned_model || run.requested_model) + ' (' + (run.returned_model || run.requested_model) + ')'],
     ['Requested difficulty',baseline ? '–' : TITLE[run.difficulty] || run.difficulty],
     ['Reply',baseline ? '–' : replyText(run)],
     ['Checks',baseline ? '–' : 'Passed format and limit checks. Route not tested by the game.']]);
@@ -588,37 +546,6 @@ function showComparison() {
 el('compare-select-a').addEventListener('change',showComparison);
 el('compare-select-b').addEventListener('change',showComparison);
 el('compare-back').addEventListener('click',() => go(ui.compareReturn));
-// One row per saved run. Play data is the first completed play; review and rating are the latest ones.
-function runsCsv(runs) {
-  const cell = value => {
-    const text = value == null ? '' : String(value);
-    return /[",\r\n]/.test(text) ? '"' + text.replace(/"/g,'""') + '"' : text;
-  };
-  const head = ['run_id','created_at','requested_model','returned_model','status','requested_difficulty','study_request','prompt',
-    'check_errors','latency_s','input_tokens','output_tokens','review','reject_reason','door_reached','deaths','restarts',
-    'play_seconds','rated_difficulty','matched_request','fair','rated_blind','rules_version'];
-  const rows = runs.map(run => {
-    const feedback = run.human_feedback || [];
-    const latest = kind => feedback.filter(f => f.kind === kind).at(-1);
-    const play = feedback.find(f => f.kind === 'play'), review = latest('review'), rating = latest('rating');
-    const asked = STUDY.find(r => (run.prompt || '').startsWith(buildPrompt(studyChoices(r),r.difficulty)));
-    return [run.id, run.created_at, run.requested_model, run.returned_model, run.status, run.difficulty, asked?.id, run.prompt,
-      (run.validation_errors || []).join(' '), run.latency_ms != null ? (run.latency_ms/1000).toFixed(1) : '',
-      run.usage?.input_tokens, run.usage?.output_tokens, review?.decision, review?.reason,
-      play ? 'yes' : rating ? (rating.completed ? 'yes' : 'no') : '', play?.deaths ?? rating?.deaths, play?.restarts,
-      play?.seconds, rating?.difficulty, rating?.matched, rating?.fair, rating ? (rating.blind ? 'yes' : 'no') : '', run.version];
-  });
-  return [head,...rows].map(row => row.map(cell).join(',')).join('\r\n') + '\r\n';
-}
-el('export-csv').addEventListener('click',() => {
-  if (!ui.runs?.length) { tell('There are no saved runs to download yet.',true); return; }
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob(['\ufeff' + runsCsv(ui.runs)],{type:'text/csv'}));
-  link.download = 'level-runs-' + new Date().toISOString().slice(0,10) + '.csv';
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href),1000);
-  tell('Downloaded ' + plural(ui.runs.length,'saved run') + ' as a CSV file.');
-});
 
 // ---------- side view drawing for results and comparison ----------
 function drawLayout(canvas,layout) {
@@ -662,12 +589,11 @@ function drawLayout(canvas,layout) {
 function saveDraft() {
   Object.assign(store.draft,{platforms:el('platforms').value, lava:el('lava-count').value, door:el('door').value,
     rising:el('rising').checked, tricks:el('tricks').checked, notes:el('request').value, difficulty:difficulty(),
-    model:checked('model') || store.draft.model, study:el('study-request').value});
+    model:checked('model') || store.draft.model});
   save();
 }
 function restoreDraft() {
   const d = store.draft;
-  if (d.study && STUDY.some(r => r.id === d.study)) el('study-request').value = d.study;
   if (d.platforms != null) el('platforms').value = d.platforms;
   if (d.lava != null) el('lava-count').value = d.lava;
   if (d.door) el('door').value = d.door;

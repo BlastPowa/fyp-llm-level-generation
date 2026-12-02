@@ -43,13 +43,9 @@ function buildPrompt(c=choices(),level=difficulty()) {
     (c.notes ? ' Extra notes: ' + c.notes : '');
 }
 function syncForm() {
-  // A study request fixes every field, so each model gets exactly the same wording.
-  const preset = typeof applyStudyRequest === 'function' ? applyStudyRequest() : null;
   // Rising lava needs a raised door, otherwise the lava would cover it.
   if (el('rising').checked) el('door').value = 'high';
-  el('door').disabled = el('rising').checked || study.busy || Boolean(preset);
-  for (const id of ['platforms','lava-count','rising','tricks','request','surprise']) el(id).disabled = study.busy || Boolean(preset);
-  for (const input of document.querySelectorAll('input[name="difficulty"]')) input.disabled = study.busy || Boolean(preset);
+  el('door').disabled = el('rising').checked || study.busy;
   el('request-preview').textContent = el('model-preview').textContent = buildPrompt();
 }
 function asked(c) {
@@ -76,10 +72,6 @@ function apiIssue(error) {
 function modelLabel(id) {
   return (study.config?.models || []).find(model => model.id === id)?.label || id;
 }
-// With blind play on, the player sees no model name until they have rated the level.
-function shownModel(id) {
-  return study.hideModel ? 'the hidden model' : modelLabel(id);
-}
 function savedDate(iso) {
   const date = new Date(iso);
   return isNaN(date) ? iso : date.toLocaleDateString('en-IE',{day:'numeric',month:'short',year:'numeric'});
@@ -100,7 +92,7 @@ function logRun(run,result) {
   const row = el('results').tBodies[0].insertRow(0);
   for (const text of [
     new Date().toLocaleTimeString('en-IE',{hour:'2-digit',minute:'2-digit'}),
-    study.hideModel ? 'Hidden' : modelLabel(run.returned_model || run.requested_model),
+    modelLabel(run.returned_model || run.requested_model),
     result,
     replyText(run),
     loaded ? countText(run.layout) : '–',
@@ -118,8 +110,7 @@ async function loadReplays() {
   const chosen = el('replay').value;
   el('replay').replaceChildren();
   for (const run of replays) {
-    const name = study.hideModel && run.id === study.run?.id ? 'Hidden model' : modelLabel(run.model);
-    el('replay').add(new Option(savedDate(run.created_at) + ' · ' + name + ' · ' + run.title,run.id));
+    el('replay').add(new Option(savedDate(run.created_at) + ' · ' + modelLabel(run.model) + ' · ' + run.title,run.id));
   }
   if (replays.some(run => run.id === chosen)) el('replay').value = chosen;
   el('replay-box').hidden = !replays.length;
@@ -133,7 +124,6 @@ function setBusy(busy) {
   el('door').disabled = busy || el('rising').checked;
   el('generate').disabled = busy || !study.config?.configured;
   el('generate').textContent = busy ? 'Generating…' : 'Generate level';
-  syncForm();
 }
 function newSession(run) {
   // Play data for the level on screen: counted only while playing, never invented.
@@ -148,7 +138,6 @@ function updateHud() {
   el('hud-time').textContent = s.started ? s.seconds.toFixed(1) + ' s' : 'not started';
 }
 function startRun(run,source=study.source) {
-  if (source !== 'new') study.hideModel = false;
   study.run = run;
   study.source = source;
   newSession(run);
@@ -445,9 +434,7 @@ async function generateLevel(feedback='') {
   const level = difficulty();
   const base = buildPrompt(picked,level);
   const prompt = base + (feedback ? (/[.!?]$/.test(base) ? '' : '.') + ' Feedback on the last attempt: ' + feedback : '');
-  const blind = typeof blindPick === 'function' ? blindPick() : null;
-  const model = blind || selectedModel();
-  study.hideModel = Boolean(blind);
+  const model = selectedModel();
   const limitations = unsupportedChanges(prompt);
   study.lastFeedback = feedback;
   setBusy(true);
@@ -456,10 +443,10 @@ async function generateLevel(feedback='') {
   el('note-prompt').textContent = prompt;
   el('note-result').textContent = 'Waiting for ' + study.config.provider_name + '…';
   el('note-status').textContent = '';
-  tell('Generating a level with ' + shownModel(model) + '… ' + limitations);
+  tell('Generating a level with ' + modelLabel(model) + '… ' + limitations);
   try {
     const run = await api('/api/generate',{prompt,difficulty:level,model,choices:picked});
-    const modelNote = 'Model: ' + (study.hideModel ? 'hidden until the level is rated' : run.requested_model) + '\n';
+    const modelNote = 'Model: ' + run.requested_model + '\n';
     if (run.status === 'valid') {
       study.pending = {previous:study.run, previousRow:study.row, previousSource:study.source, choices:picked};
       startRun(run,'new');
@@ -554,20 +541,12 @@ el('rating-save').addEventListener('click',async () => {
   const row = study.row, session = study.session;
   const body = {kind:'rating',difficulty:Number(rated),matched,fair,
     completed:Boolean(session?.completed), deaths:session?.deaths || 0,
-    comment:el('rating-comment').value.trim(), blind:Boolean(study.hideModel)};
+    comment:el('rating-comment').value.trim()};
   try {
     await sendFeedback(body);
     if (row) row.cells[8].textContent = rated + '/5, matched: ' + matched + ', fair: ' + fair;
     el('rating-status').textContent = 'Rating saved. Thank you.';
     el('rating-save').hidden = true;
-    if (study.hideModel) {
-      // The rating is in, so the model can be shown now.
-      study.hideModel = false;
-      const name = modelLabel(study.run.returned_model || study.run.requested_model);
-      if (row) row.cells[1].textContent = name;
-      if (ui.screen === 'results') renderResults();
-      el('rating-status').textContent = 'Rating saved. Thank you. This level was made by ' + name + '.';
-    }
   } catch (error) {
     el('rating-status').textContent = 'The rating could not be saved: ' + error.message;
   }

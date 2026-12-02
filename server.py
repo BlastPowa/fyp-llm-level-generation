@@ -63,9 +63,7 @@ def clean_feedback(body):
         if type(body.get("completed")) is not bool or type(deaths) is not int or not 0 <= deaths <= 999:
             raise ValueError("Completion and deaths are missing.")
         return {"kind": "rating", "difficulty": difficulty, "matched": body["matched"], "fair": body["fair"],
-                "completed": body["completed"], "deaths": deaths, "comment": comment.strip(),
-                # Blind play: the player did not know which model made the level when they rated it.
-                "blind": body.get("blind") is True}
+                "completed": body["completed"], "deaths": deaths, "comment": comment.strip()}
     if body.get("kind") == "play":
         # Sent by the game itself when the door is reached. Time counts from the first move and excludes pauses.
         deaths, restarts, seconds = body.get("deaths"), body.get("restarts"), body.get("seconds")

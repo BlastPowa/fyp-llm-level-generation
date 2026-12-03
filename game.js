@@ -45,14 +45,15 @@ function buildPrompt(c=choices(),level=difficulty()) {
   return 'Create ' + (level === 'easy' ? 'an ' : 'a ') + level + ' level' + (parts.length ? ' with ' + parts.join(' and ') : '') + '.' +
     (c.rising_lava ? ' Add full-floor rising lava that starts when the player moves.' : ' No rising lava.') +
     (c.moving_platforms ? ' Make some platforms move on their own.' : ' Keep every platform still.') +
-    (c.reacting_platforms ? ' Make some platforms react as the player comes near: some fall soon after landing, some slide away as the player jumps to them.' : '') +
+    (c.reacting_platforms ? ' Make some platforms react as the player comes near: some fall soon after landing, some slide away as the player jumps to them.' : ' No platforms that react.') +
     (c.door === 'high' ? ' Put the door high up on a ledge.' : ' Keep the door at its normal height.') +
     (c.notes ? ' Extra notes: ' + c.notes : '');
 }
 function syncForm() {
-  // Rising lava needs a raised door, otherwise the lava would cover it.
-  if (el('rising').checked) el('door').value = 'high';
+  // Rising lava needs a raised door, otherwise the lava would cover it, and pits under it would do nothing.
+  if (el('rising').checked) { el('door').value = 'high'; el('lava-count').value = '0'; }
   el('door').disabled = el('rising').checked || study.busy;
+  el('lava-count').disabled = el('rising').checked || study.busy;
 }
 function asked(c) {
   return [c.platforms === null ? 'any platforms' : plural(c.platforms,'platform'),
@@ -127,6 +128,7 @@ function setBusy(busy) {
     'results-replay']) el(id).disabled = busy;
   for (const input of document.querySelectorAll('input[name="difficulty"],input[name="model"]')) input.disabled = busy;
   el('door').disabled = busy || el('rising').checked;
+  el('lava-count').disabled = busy || el('rising').checked;
   el('generate').disabled = busy || !modelReady();
   el('generate').textContent = busy ? 'Generating…' : 'Generate level';
 }
@@ -170,7 +172,7 @@ function describeLayout(layout) {
 function unsupportedChanges(prompt) {
   const changes = [];
   if (/enem(y|ies)/i.test(prompt)) changes.push('enemies');
-  if (/disappear|vanish|crumbl/i.test(prompt)) changes.push('disappearing floors');
+  if (/puzzle|lever|switch|button|\bkeys?\b|unlock|gate/i.test(prompt)) changes.push('puzzles (switches, keys or gates)');
   return changes.length ? 'Not supported yet: ' + changes.join(' and ') + '.' : '';
 }
 class Gameplay extends Phaser.Scene {

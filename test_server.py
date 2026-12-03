@@ -14,7 +14,7 @@ from uuid import uuid4
 from server import GameServer
 from providers import PROVIDERS, request_claude, request_gemini, explain_http_error
 from level_testing import (
-    BASELINE, RISING_DEMO, RULES_HASH, PRESETS, STILL, validate_layout, feature_checks
+    BASELINE, RISING_DEMO, TRAP_DEMO, RULES_HASH, PRESETS, STILL, validate_layout, feature_checks, choice_checks
 )
 
 
@@ -59,6 +59,21 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(validate_layout(RISING_DEMO), [])
         self.assertEqual(feature_checks(BASELINE, "medium"), {"platform_count": True, "lava_count": True})
         self.assertEqual(feature_checks(BASELINE, "custom"), {})
+
+    def test_reacting_platforms_and_choice_checks(self):
+        self.assertEqual(validate_layout(TRAP_DEMO), [])
+        bad = copy.deepcopy(TRAP_DEMO)
+        bad["platforms"][1]["move"] = {"axis": "x", "distance": 32, "speed": 60}
+        self.assertIn("must not also move", " ".join(validate_layout(bad)))
+        bad = copy.deepcopy(TRAP_DEMO)
+        bad["platforms"][3]["react"] = "dodge_right"
+        bad["platforms"][3]["x"] = 760
+        self.assertTrue(validate_layout(bad))
+        asked = {"platforms": None, "lava": None, "rising_lava": False, "moving_platforms": False,
+                 "reacting_platforms": False, "door": "high", "notes": ""}
+        self.assertEqual(choice_checks(TRAP_DEMO, asked), {"rising_lava": True, "moving_platforms": True,
+                                                         "reacting_platforms": False, "door": True})
+        self.assertEqual(choice_checks(TRAP_DEMO, None), {})
 
     def test_moving_platforms(self):
         layout = copy.deepcopy(RISING_DEMO)

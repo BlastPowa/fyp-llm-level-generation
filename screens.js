@@ -191,16 +191,23 @@ el('generate').addEventListener('click',() => {
 // ---------- 07 generation and preview ----------
 const PREVIEW_STATUS = {loading:'Generating…', review:'Passed checks, waiting for your review', accepted:'Accepted, ready to play',
   rejected:'Rejected by you', invalid:'Rejected by the checks', error:'No level returned'};
+const CHOICE_NAMES = {platforms:'platform count', lava_pits:'lava pit count', rising_lava:'rising lava',
+  moving_platforms:'moving platforms', reacting_platforms:'reacting platforms', door:'door height'};
 function setPreview(state,info={}) {
   ui.previewState = state;
   const run = info.run;
   el('preview-state').textContent = PREVIEW_STATUS[state] || 'Waiting';
   const checks = state === 'loading' ? ['Checking the reply…']
-    : state === 'invalid' ? ['Format, sizes and positions: failed']
+    : state === 'invalid' ? ['!Format, sizes and positions: failed']
     : state === 'error' ? ['No reply to check']
     : ['Format and fields: passed','Sizes and positions: passed'];
+  // Did the reply give what the user picked? Shown and recorded; the level is not changed.
+  const missed = Object.entries(run?.choice_checks || {}).filter(([,ok]) => !ok).map(([k]) => CHOICE_NAMES[k]);
+  if (run?.choice_checks && Object.keys(run.choice_checks).length && state !== 'loading')
+    checks.push(missed.length ? '!Matches your choices: no, ' + missed.join(', ') + ' differ' : 'Matches your choices: yes');
   checks.push('Route to the door: not tested (play it to find out)');
-  el('preview-checks').replaceChildren(...checks.map(text => Object.assign(document.createElement('li'),{textContent:text})));
+  el('preview-checks').replaceChildren(...checks.map(text => Object.assign(document.createElement('li'),
+    {textContent:text.replace(/^!/,''), className:text.startsWith('!') ? 'fail' : ''})));
   el('preview-difficulty').textContent = TITLE[info.difficulty] || '–';
   el('preview-model').textContent = info.model ? modelLabel(info.model) : '–';
   el('preview-message').textContent = {

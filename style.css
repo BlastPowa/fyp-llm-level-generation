@@ -38,6 +38,7 @@ label { margin-right: 12px; }
 .plain li { margin-bottom: 4px; }
 #preview-checks li::before { content: "✓ "; color: var(--teal-2); font-weight: 700; }
 #preview-checks li:last-child::before { content: "– "; color: var(--muted); }
+#preview-checks li.fail::before { content: "✗ "; color: #b0412e; }
 
 table.form { border-collapse: collapse; margin-bottom: 16px; }
 table.form th { text-align: left; font-weight: 600; padding: 8px 32px 8px 0; vertical-align: top; }

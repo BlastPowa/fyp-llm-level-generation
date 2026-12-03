@@ -119,7 +119,8 @@ INSTRUCTIONS = (
     "Every platform should be part of the route or make it harder; do not add platforms that lead nowhere. "
     "Include exit_y and rising_lava in every response. The exit stays at x=880; its centre y may be 132..412. "
     "Every platform has move. Use axis none, distance 0, speed 0 for a still platform. "
-    "Every platform has react. Use none unless reacting platforms are requested. If they are, make 1..3 still "
+    "Every platform has react. If the request says no platforms that react, every platform must use react none, "
+    "even if the notes ask for tricky platforms. If reacting platforms are requested, make 1..3 still "
     "platforms react: fall (drops 0.4 s after the player lands, so the player must jump on quickly) or dodge_left / "
     "dodge_right (slides 48 px that way when the player jumps near it, so the player must bait it with a short hop "
     "first, then jump to where it moved). A reacting platform must have axis none. A dodging platform's new place "
@@ -140,7 +141,9 @@ INSTRUCTIONS = (
     "The game adds a starting ledge at x=70, top y=430, width120. Build a reachable staircase from it to the exit ledge. "
     "For example centres (224,428),(348,368),(472,308),(596,248),(744,188), width112..128, height16, lead to exit_y=132. "
     "Do not put a low ceiling above the start or end. Rising lava does NOT require ground-level lava strips; use lava=[] "
-    "unless separate short pits are also requested. Keep the exit reachable before the flood."
+    "unless separate short pits are also requested. Keep the exit reachable before the flood. "
+    "If the notes ask for something the game does not have, such as puzzles, switches, keys, gates or enemies, do not "
+    "pretend to add it; build the rest of the request with the supported pieces only."
 )
 
 
@@ -245,6 +248,24 @@ def validate_layout(layout):
             errors.append(f"Lava {i} overlaps another lava strip.")
         lava.append(strip)
     return errors
+
+
+def choice_checks(layout, choices):
+    """Whether a valid reply gave what the user picked in the request form. Recorded, shown, never repaired."""
+    if not choices:
+        return {}
+    moving = sum(box["move"]["axis"] != "none" for box in layout["platforms"])
+    reacting = sum(box.get("react", "none") != "none" for box in layout["platforms"])
+    checks = {}
+    if choices["platforms"] is not None:
+        checks["platforms"] = len(layout["platforms"]) == choices["platforms"]
+    if choices["lava"] is not None:
+        checks["lava_pits"] = len(layout["lava"]) == choices["lava"]
+    checks["rising_lava"] = layout["rising_lava"]["enabled"] == choices["rising_lava"]
+    checks["moving_platforms"] = (moving > 0) == choices["moving_platforms"]
+    checks["reacting_platforms"] = (reacting > 0) == choices.get("reacting_platforms", False)
+    checks["door"] = (layout["exit_y"] < 412) == (choices["door"] == "high")
+    return checks
 
 
 def feature_checks(layout, preset_id):

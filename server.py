@@ -15,7 +15,7 @@ from providers import (
 )
 from key_store import KeyStore
 from level_testing import (
-    VERSION, RULES, RULES_HASH, PRESETS, RISING_DEMO, TRAP_DEMO, validate_layout, feature_checks
+    VERSION, RULES, RULES_HASH, PRESETS, RISING_DEMO, TRAP_DEMO, validate_layout, feature_checks, choice_checks
 )
 
 ROOT = Path(__file__).parent
@@ -351,6 +351,7 @@ class GameHandler(SimpleHTTPRequestHandler):
                     import hashlib
                     record["layout_hash"] = hashlib.sha256(json.dumps(layout, sort_keys=True).encode()).hexdigest()
                     record["feature_checks"] = feature_checks(layout, preset_id)
+                    record["choice_checks"] = choice_checks(layout, choices)
             except HTTPError as error:
                 record["status"] = "api_error"
                 detail = explain_http_error(provider, error, key)

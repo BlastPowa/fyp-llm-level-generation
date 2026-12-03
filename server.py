@@ -15,7 +15,7 @@ from providers import (
 )
 from key_store import KeyStore
 from level_testing import (
-    VERSION, RULES, RULES_HASH, PRESETS, RISING_DEMO, validate_layout, feature_checks
+    VERSION, RULES, RULES_HASH, PRESETS, RISING_DEMO, TRAP_DEMO, validate_layout, feature_checks
 )
 
 ROOT = Path(__file__).parent
@@ -28,7 +28,10 @@ def clean_choices(choices):
     """The options the user picked in the request form, kept with the record. None when the form was not used."""
     if choices is None:
         return None
-    if not isinstance(choices, dict) or set(choices) != {"platforms", "lava", "rising_lava", "moving_platforms", "door", "notes"}:
+    # reacting_platforms was added later; older requests did not have it.
+    if (not isinstance(choices, dict) or set(choices) - {"reacting_platforms"} !=
+            {"platforms", "lava", "rising_lava", "moving_platforms", "door", "notes"}
+            or type(choices.get("reacting_platforms", False)) is not bool):
         raise ValueError("Request choices are incomplete.")
     platforms, lava = choices["platforms"], choices["lava"]
     if platforms is not None and (type(platforms) is not int or not 1 <= platforms <= 8):
@@ -183,7 +186,7 @@ class GameHandler(SimpleHTTPRequestHandler):
                     result = self.server.connection() | {
                               "calls": self.server.calls, "call_limit": self.server.call_limit, "version": VERSION,
                               "rules": RULES, "rules_hash": RULES_HASH, "presets": PRESETS,
-                              "baseline": RISING_DEMO}
+                              "baseline": RISING_DEMO, "trap_practice": TRAP_DEMO}
                 return self.send_json(200, result)
             if url.path == "/api/replays":
                 # Saved valid replies whose layout still passes today's checks. Listing and replaying never call a model.

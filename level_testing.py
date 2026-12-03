@@ -2,7 +2,7 @@
 import hashlib
 import json
 
-VERSION = "level-generation-v5-moving-platforms"
+VERSION = "level-generation-v6-reacting-platforms"
 MODEL = "gpt-5.4-mini-2026-03-17"
 RULES = {
     "world": {"width": 960, "height": 540, "ground_y": 460},
@@ -18,7 +18,12 @@ RULES = {
     "moving_platforms": {"max": 4, "axis": ["none", "x", "y"], "distance": [24, 96], "speed": [30, 120],
                          "description": "A moving platform slides back and forth on its own, distance px each side of its centre, "
                                         "at speed px per second, from the start of play. It carries the player standing on it."},
-    "mechanics": "Static and moving platforms, short lava pools on the ground, and optional full-width rising floor lava. "
+    "reacting_platforms": {"max": 3, "react": ["none", "fall", "dodge_left", "dodge_right"], "fall_delay_ms": 400,
+                           "dodge_distance": 48, "dodge_trigger": 70,
+                           "description": "A still platform that reacts to the player. fall: it drops away 0.4 s after the "
+                                          "player lands on it. dodge_left/dodge_right: when the player is in the air within "
+                                          "70 px of it, it slides 48 px that way once and stays there."},
+    "mechanics": "Static, moving and reacting platforms, short lava pools on the ground, and optional full-width rising floor lava. "
                  "Lava starts rising the moment the player first moves, with no countdown, pauses while editing, "
                  "and resets on retry. Enabled flood adds a safe starting ledge and an exit ledge."
 }
@@ -42,8 +47,12 @@ SCHEMA = {
                                         "description": "none for a still platform, x for side to side, y for up and down."},
                                "distance": {"type": "integer", "description": "Pixels each side of the centre: 24..96, or 0 when still."},
                                "speed": {"type": "integer", "description": "Pixels per second: 30..120, or 0 when still."}},
-                               "required": ["axis", "distance", "speed"]}},
-            "required": ["x", "y", "width", "height", "move"]}},
+                               "required": ["axis", "distance", "speed"]},
+                           "react": {"type": "string", "enum": ["none", "fall", "dodge_left", "dodge_right"],
+                                     "description": "none, or how a still platform reacts to the player: fall drops 0.4 s "
+                                                    "after landing; dodge_left/dodge_right slides 48 px that way when the "
+                                                    "player jumps near it."}},
+            "required": ["x", "y", "width", "height", "move", "react"]}},
         "lava": {"type": "array", "maxItems": 4, "items": {
             "type": "object", "additionalProperties": False,
             "properties": {k: {"type": "integer"} for k in ("x", "width")},
@@ -69,6 +78,16 @@ BASELINE = {
                   {"x": 480, "y": 360, "width": 140, "height": 20, "move": STILL}],
     "lava": [{"x": 650, "width": 80}],
     "exit_y": 412, "rising_lava": {"enabled": False, "speed": 0, "delay": 0, "max_height": 0}
+}
+# A hand-written practice level for reacting platforms: no rising lava, lava pools under the traps.
+TRAP_DEMO = {
+    "title": "Reacting platforms practice",
+    "platforms": [{"x": 240, "y": 410, "width": 96, "height": 16, "move": STILL, "react": "none"},
+                  {"x": 380, "y": 360, "width": 64, "height": 16, "move": STILL, "react": "dodge_right"},
+                  {"x": 560, "y": 300, "width": 64, "height": 16, "move": STILL, "react": "fall"},
+                  {"x": 700, "y": 240, "width": 64, "height": 16, "move": STILL, "react": "none"}],
+    "lava": [{"x": 410, "width": 110}, {"x": 580, "width": 100}], "exit_y": 172,
+    "rising_lava": {"enabled": False, "speed": 0, "delay": 0, "max_height": 0}
 }
 RISING_DEMO = {
     "title": "Rising lava practice",
@@ -100,6 +119,12 @@ INSTRUCTIONS = (
     "Every platform should be part of the route or make it harder; do not add platforms that lead nowhere. "
     "Include exit_y and rising_lava in every response. The exit stays at x=880; its centre y may be 132..412. "
     "Every platform has move. Use axis none, distance 0, speed 0 for a still platform. "
+    "Every platform has react. Use none unless reacting platforms are requested. If they are, make 1..3 still "
+    "platforms react: fall (drops 0.4 s after the player lands, so the player must jump on quickly) or dodge_left / "
+    "dodge_right (slides 48 px that way when the player jumps near it, so the player must bait it with a short hop "
+    "first, then jump to where it moved). A reacting platform must have axis none. A dodging platform's new place "
+    "(x-48 or x+48) must stay inside x=160..800, must not overlap anything, and must still be reachable. Use reacting "
+    "platforms where they make the route harder, never on the only way out of a spot the player cannot leave. "
     "If moving platforms are requested, make 1..4 platforms move: axis x (side to side) or y (up and down), "
     "distance 24..96 px each side of the centre and speed 30..120 px/s. The whole path of a moving platform "
     "(its box stretched by distance on both sides) must stay inside x=160..800 and y=110..460 and must not overlap "
@@ -138,6 +163,9 @@ def response_text(response):
 def path_box(box):
     """The area a platform covers: itself if still, or its whole path if it moves. Returns centre x, y, width, height."""
     axis, distance = box["move"]["axis"], box["move"]["distance"]
+    if box.get("react") in ("dodge_left", "dodge_right"):
+        # A dodging platform covers where it starts and where it slides to.
+        return (box["x"] + (24 if box["react"] == "dodge_right" else -24), box["y"], box["width"] + 48, box["height"])
     return (box["x"], box["y"], box["width"] + (2*distance if axis == "x" else 0),
             box["height"] + (2*distance if axis == "y" else 0))
 
@@ -168,9 +196,10 @@ def validate_layout(layout):
             errors.append("The exit ledge must stay above the final lava surface.")
     elif any(flood[k] != 0 for k in ("speed", "delay", "max_height")):
         errors.append("Disabled rising lava must use zero speed, delay and max_height.")
-    platforms, moving = [], 0
+    platforms, moving, reacting = [], 0, 0
     for i, box in enumerate(layout["platforms"], 1):
-        if (not isinstance(box, dict) or set(box) != {"x", "y", "width", "height", "move"}
+        # react was added in v6; replies saved before it have none and still replay.
+        if (not isinstance(box, dict) or set(box) - {"react"} != {"x", "y", "width", "height", "move"}
                 or any(type(box[k]) is not int for k in ("x", "y", "width", "height"))):
             errors.append(f"Platform {i} must contain integer x, y, width and height, and move.")
             continue
@@ -179,6 +208,14 @@ def validate_layout(layout):
                 or type(move["distance"]) is not int or type(move["speed"]) is not int):
             errors.append(f"Platform {i} move needs axis (none, x or y), distance and speed.")
             continue
+        react = box.get("react", "none")
+        if react not in ("none", "fall", "dodge_left", "dodge_right"):
+            errors.append(f"Platform {i} react must be none, fall, dodge_left or dodge_right.")
+            continue
+        if react != "none":
+            reacting += 1
+            if move["axis"] != "none":
+                errors.append(f"Platform {i} reacts to the player, so it must not also move on its own.")
         if move["axis"] == "none" and (move["distance"] or move["speed"]):
             errors.append(f"Platform {i} is still, so its distance and speed must be 0.")
         if move["axis"] != "none":
@@ -188,12 +225,14 @@ def validate_layout(layout):
         x, y, w, h = path_box(box)
         if not (32 <= box["width"] <= 160 and 16 <= box["height"] <= 64 and x-w/2 >= 160 and x+w/2 <= 800
                 and y-h/2 >= 110 and y+h/2 <= 460):
-            errors.append(f"Platform {i} (including its path if it moves) exceeds the permitted size or build area.")
+            errors.append(f"Platform {i} (including where it moves or slides to) exceeds the permitted size or build area.")
         if any(abs(x-bx) < (w+bw)/2 and abs(y-by) < (h+bh)/2 for bx, by, bw, bh in platforms):
             errors.append(f"Platform {i} overlaps another platform or its path.")
         platforms.append((x, y, w, h))
     if moving > 4:
         errors.append("At most 4 platforms can move.")
+    if reacting > 3:
+        errors.append("At most 3 platforms can react to the player.")
     lava = []
     for i, strip in enumerate(layout["lava"], 1):
         if not isinstance(strip, dict) or set(strip) != {"x", "width"} or any(type(n) is not int for n in strip.values()):

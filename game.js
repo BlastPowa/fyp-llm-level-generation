@@ -36,7 +36,7 @@ function canPlay() {
 function choices() {
   const number = id => el(id).value === '' ? null : Number(el(id).value);
   return {platforms:number('platforms'), lava:number('lava-count'), rising_lava:el('rising').checked,
-    moving_platforms:el('moving').checked, door:el('door').value, notes:el('request').value.trim()};
+    moving_platforms:el('moving').checked, reacting_platforms:el('reacting').checked, door:el('door').value, notes:el('request').value.trim()};
 }
 function buildPrompt(c=choices(),level=difficulty()) {
   const parts = [];
@@ -45,6 +45,7 @@ function buildPrompt(c=choices(),level=difficulty()) {
   return 'Create ' + (level === 'easy' ? 'an ' : 'a ') + level + ' level' + (parts.length ? ' with ' + parts.join(' and ') : '') + '.' +
     (c.rising_lava ? ' Add full-floor rising lava that starts when the player moves.' : ' No rising lava.') +
     (c.moving_platforms ? ' Make some platforms move on their own.' : ' Keep every platform still.') +
+    (c.reacting_platforms ? ' Make some platforms react as the player comes near: some fall soon after landing, some slide away as the player jumps to them.' : '') +
     (c.door === 'high' ? ' Put the door high up on a ledge.' : ' Keep the door at its normal height.') +
     (c.notes ? ' Extra notes: ' + c.notes : '');
 }
@@ -57,15 +58,20 @@ function asked(c) {
   return [c.platforms === null ? 'any platforms' : plural(c.platforms,'platform'),
     c.lava === null ? 'any lava pits' : plural(c.lava,'lava pit'),
     c.rising_lava ? 'rising lava' : 'no rising lava', c.moving_platforms ? 'moving platforms' : 'no moving platforms',
-    c.door === 'high' ? 'high door' : 'normal door'].join(', ');
+    ...(c.reacting_platforms ? ['reacting platforms'] : []), c.door === 'high' ? 'high door' : 'normal door'].join(', ');
 }
 function movingCount(layout) {
   return layout.platforms.filter(box => box.move && box.move.axis !== 'none').length;
 }
+function reactCount(layout) {
+  return layout.platforms.filter(box => box.react && box.react !== 'none').length;
+}
+const REACT_TEXT = {fall:'falls soon after you land', dodge_left:'slides left when you jump near it', dodge_right:'slides right when you jump near it'};
 function returned(layout) {
   return [plural(layout.platforms.length,'platform'), plural(layout.lava.length,'lava pit'),
     layout.rising_lava?.enabled ? 'rising lava' : 'no rising lava',
     movingCount(layout) ? plural(movingCount(layout),'moving platform') : 'no moving platforms',
+    ...(reactCount(layout) ? [plural(reactCount(layout),'reacting platform')] : []),
     layout.exit_y < 412 ? 'high door' : 'normal door'].join(', ');
 }
 function sendFeedback(body,runId=study.run.id) {
@@ -143,12 +149,14 @@ function startRun(run,source=study.source) {
   if (game.scene.isActive('Gameplay') || game.scene.isPaused('Gameplay')) scene().scene.restart();
   else game.scene.start('Gameplay');
   el('play-status').textContent = run.id === 'baseline'
-    ? 'Hand-written practice level. The lava rises as soon as you move.'
+    ? (run.layout.rising_lava?.enabled ? 'Hand-written practice level. The lava rises as soon as you move.'
+      : 'Hand-written practice level. Some platforms fall or slide away as you get close.')
     : run.layout.title + '. Try reaching the door.';
 }
 function describeLayout(layout) {
   const platforms = layout.platforms.map((p,i) => 'Platform ' + (i+1) + ': centre (' + p.x + ', ' + p.y + '), size ' + p.width + ' × ' + p.height +
-    (p.move && p.move.axis !== 'none' ? ', moves ' + (p.move.axis === 'x' ? 'side to side' : 'up and down') + ' ' + p.move.distance + ' px each way at ' + p.move.speed + ' px/s' : '') + '.');
+    (p.move && p.move.axis !== 'none' ? ', moves ' + (p.move.axis === 'x' ? 'side to side' : 'up and down') + ' ' + p.move.distance + ' px each way at ' + p.move.speed + ' px/s' : '') +
+    (REACT_TEXT[p.react] ? ', ' + REACT_TEXT[p.react] : '') + '.');
   const lava = layout.lava.map((p,i) => 'Lava pit ' + (i+1) + ': centre x=' + p.x + ', width ' + p.width + '.');
   const flood = layout.rising_lava;
   const floodNote = flood?.enabled
@@ -196,12 +204,15 @@ class Gameplay extends Phaser.Scene {
     // Each piece of the reply and the objects made from it, so the preview can show the level being built.
     this.pieces = [];
     this.movers = [];
+    this.reactors = [];
     layout.platforms.forEach((box,i) => {
       const name = 'platform-' + (i+1);
       const moves = box.move && box.move.axis !== 'none';
-      const block = moves ? this.addMover(name,box) : this.addSolid(name,box.x,box.y,box.width,box.height);
-      const how = !moves ? '' : box.move.axis === 'x' ? ' (moves side to side)' : ' (moves up and down)';
-      this.pieces.push({text:'Platform ' + (i+1) + how, tag:'Platform ' + (i+1) + (!moves ? '' : box.move.axis === 'x' ? ' ↔' : ' ↕'), x:box.x, y:box.y-box.height/2-(moves && box.move.axis === 'y' ? box.move.distance : 0)-6,
+      const reacts = REACT_TEXT[box.react] && !moves;
+      const block = moves ? this.addMover(name,box) : reacts ? this.addReactor(name,box) : this.addSolid(name,box.x,box.y,box.width,box.height);
+      const how = moves ? (box.move.axis === 'x' ? ' (moves side to side)' : ' (moves up and down)') : reacts ? ' (' + REACT_TEXT[box.react] + ')' : '';
+      const mark = moves ? (box.move.axis === 'x' ? ' ↔' : ' ↕') : reacts ? {fall:' ↓', dodge_left:' ←', dodge_right:' →'}[box.react] : '';
+      this.pieces.push({text:'Platform ' + (i+1) + how, tag:'Platform ' + (i+1) + mark, x:box.x, y:box.y-box.height/2-(moves && box.move.axis === 'y' ? box.move.distance : 0)-6,
         objects:moves ? [block.track,block,block.cap] : [block,block.cap]});
     });
     layout.lava.forEach((strip,i) => {
@@ -251,6 +262,7 @@ class Gameplay extends Phaser.Scene {
     this.pieces.push({text:'Player start', x:this.player.x, y:this.player.y+62, objects:[this.player]});
     this.physics.add.collider(this.player,this.solids);
     this.physics.add.collider(this.player,this.movers);
+    this.physics.add.collider(this.player,this.reactors);
     this.physics.add.overlap(this.player,this.hazards,() => this.endLevel('death'));
     // The door overlap is the only completion signal.
     this.physics.add.overlap(this.player,this.exit,() => this.endLevel('completed'));
@@ -365,6 +377,48 @@ class Gameplay extends Phaser.Scene {
     return object;
   }
 
+  // A still platform that reacts to the player. It looks like any other platform, as in a trap level.
+  addReactor(name,box) {
+    const object = this.add.tileSprite(box.x,box.y,box.width,box.height,'brick').setTint(0x526c7a).setName(name);
+    this.physics.add.existing(object);
+    object.body.setAllowGravity(false).setImmovable(true);
+    object.cap = this.add.rectangle(box.x,box.y-box.height/2+2,box.width,4,0x73d2b4);
+    object.react = {type:box.react, home:box.x, state:'waiting', at:0};
+    this.reactors.push(object);
+    this.namedObjects.set(name,object);
+    return object;
+  }
+
+  // fall: 0.4 s after the player lands it shakes and drops. dodge: once, when the player is in the air close to it,
+  // it slides 48 px to one side and stays there.
+  updateReactors(time) {
+    const rules = study.config.rules.reacting_platforms, p = this.player.body;
+    for (const m of this.reactors) {
+      const r = m.react, top = m.y-m.height/2, left = m.x-m.width/2, right = m.x+m.width/2;
+      if (r.type === 'fall') {
+        const onIt = (p.touching.down || p.blocked.down) && Math.abs(p.bottom-top) < 4 && p.right > left && p.left < right;
+        if (r.state === 'waiting' && onIt) { r.state = 'shaking'; r.at = time; m.setTint(0x8a5a4a); }
+        if (r.state === 'shaking') {
+          m.x = r.home + (Math.floor(time/40) % 2 ? 2 : -2);
+          if (time-r.at >= rules.fall_delay_ms) { r.state = 'falling'; m.x = r.home; m.body.setAllowGravity(true); }
+        }
+        if (r.state === 'falling' && m.y > 620) { r.state = 'gone'; m.body.enable = false; m.setVisible(false); m.cap.setVisible(false); }
+      } else if (r.state === 'waiting') {
+        const air = !(p.touching.down || p.blocked.down);
+        const gap = Math.max(left-p.right, p.left-right, 0);
+        if (air && gap < rules.dodge_trigger && p.bottom < top+30) {
+          r.state = 'sliding';
+          m.body.setVelocityX(r.type === 'dodge_right' ? 360 : -360);
+        }
+      } else if (r.state === 'sliding' && Math.abs(m.x-r.home) >= rules.dodge_distance) {
+        r.state = 'done';
+        m.body.setVelocityX(0);
+        m.x = r.home + (r.type === 'dodge_right' ? 1 : -1)*rules.dodge_distance;
+      }
+      m.cap.setPosition(m.x,m.y-m.height/2+2);
+    }
+  }
+
   // Back and forth between home-distance and home+distance at a steady speed.
   updateMovers() {
     for (const m of this.movers) {
@@ -470,7 +524,7 @@ class Gameplay extends Phaser.Scene {
       this.lastGround = -Infinity;
     }
     this.updateFlood(delta);
-    if (!this.ended) this.updateMovers();
+    if (!this.ended) { this.updateMovers(); this.updateReactors(time); }
   }
 }
 const game = new Phaser.Game({
@@ -735,7 +789,9 @@ game.events.once('ready',() => {
     if (!config.rules || !config.baseline) throw new Error('Restart the local server with Start-Game.cmd.');
     renderKeys(config);
     renderModels(config);
-    startRun({id:'baseline',layout:config.baseline},'practice');
+    // ?practice=react opens the hand-written reacting-platforms practice level instead of the rising-lava one.
+    const practice = new URLSearchParams(location.search).get('practice') === 'react' && config.trap_practice;
+    startRun({id:'baseline',layout:practice || config.baseline},'practice');
     setBusy(false);
     showConnection();
     onConfigReady();

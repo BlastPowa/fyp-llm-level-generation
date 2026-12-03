@@ -159,6 +159,7 @@ el('surprise').addEventListener('click',() => {
   el('door').value = pick(['normal','high']);
   el('rising').checked = Math.random() < .7;
   el('moving').checked = Math.random() < .5;
+  el('reacting').checked = Math.random() < .5;
   el('request').value = pick(['Let me reach the door with a few simple jumps.','Make the last jump the hardest.',
     'Use the platforms to climb over the lava.']);
   syncForm();

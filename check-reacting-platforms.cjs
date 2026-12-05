@@ -1,6 +1,6 @@
 // Plays the reacting-platforms practice level with real key presses: bait the dodging platform, then climb to the door.
 // Also checks the traps: jumping straight at the dodging platform misses it, and standing on the falling one drops you.
-const {chromium} = require(process.env.PLAYWRIGHT_PACKAGE);
+const {chromium} = require(process.env.PLAYWRIGHT_PACKAGE || 'playwright');
 (async () => {
   const browser = await chromium.launch({channel:'chrome',headless:true});
   const page = await browser.newPage({viewport:{width:1440,height:1100}});
@@ -9,15 +9,13 @@ const {chromium} = require(process.env.PLAYWRIGHT_PACKAGE);
   await page.route('**/api/generate',r => r.abort());
   await page.goto('http://127.0.0.1:8871/?practice=react');
   await page.waitForFunction(() => study.config && game.scene.getScene('Gameplay')?.player);
-  const S = () => game.scene.getScene('Gameplay');
   const until = (fn,arg,t=3000) => page.waitForFunction(fn,arg,{timeout:t});
   const tap = async () => { await page.keyboard.down('Space'); await page.waitForTimeout(90); await page.keyboard.up('Space'); };
   const onTop = name => until(name => { const s = game.scene.getScene('Gameplay'), m = s.namedObjects.get(name), b = s.player.body;
     return (b.blocked.down || b.touching.down) && Math.abs(b.bottom-(m.y-m.height/2)) < 4; },name);
-  const x = () => page.evaluate(() => game.scene.getScene('Gameplay').player.x);
   async function start() {
     await page.keyboard.up('ArrowRight'); await page.keyboard.up('ArrowLeft');
-    await page.evaluate(() => { startRun({id:'baseline',layout:study.config.trap_practice},'practice'); go('play'); });
+    await page.evaluate(() => { startRun({id:'baseline',layout:study.config.trap_practice}); go('play'); });
     await page.waitForTimeout(400); await page.locator('#resume').click(); await page.waitForTimeout(200);
   }
   async function runTo(px) {
@@ -38,8 +36,7 @@ const {chromium} = require(process.env.PLAYWRIGHT_PACKAGE);
   results.straight_jump = await page.evaluate(() => ({p2x:game.scene.getScene('Gameplay').namedObjects.get('platform-2').x,
     deaths:study.session.deaths}));
 
-  // 2. Stand on the falling platform too long: it drops.
-  // 3. Full route: bait platform 2 with a hop, jump to where it went, hop quickly over the falling one, then the door.
+  // 2. Full route: bait platform 2 with a hop, jump to where it went, hop quickly over the falling one, then the door.
   await start(); await toP1();
   await runTo(276); await page.keyboard.up('ArrowRight');
   await tap(); await onTop('platform-1');
@@ -59,9 +56,8 @@ const {chromium} = require(process.env.PLAYWRIGHT_PACKAGE);
   await until(() => game.scene.getScene('Gameplay').ended,null,4000);
   await page.keyboard.up('ArrowRight');
   results.route = await page.evaluate(() => game.scene.getScene('Gameplay').message.text);
-  
 
-  // 2. Wait on the falling platform: it drops under you.
+  // 3. Wait on the falling platform: it drops under you.
   await start(); await toP1();
   await runTo(276); await page.keyboard.up('ArrowRight'); await tap(); await onTop('platform-1');
   await runTo(282); await tap();

@@ -1,5 +1,6 @@
 /* The ten screens from the wireframes: navigation, saved progress, hub, results and comparison.
    One Phaser canvas is moved between the startup, preview and gameplay screens. */
+// The *Return fields are the screens that each Back button goes to.
 const ui = {screen:null, paused:true, settingsReturn:'menu', compareReturn:'menu', requestReturn:'menu',
   playReturn:'hub', previewState:'idle', ratedSession:null, runs:[]};
 const TARGETS = ['easy','medium','hard'];
@@ -20,6 +21,7 @@ function newCampaign() {
   store.campaign = {stages:TARGETS.map(target => ({target, run:null, done:false}))};
   save();
 }
+// The first level not finished yet, or -1.
 function currentIndex() { return campaign() ? campaign().stages.findIndex(stage => !stage.done) : -1; }
 function stageState(i) {
   const stage = campaign()?.stages[i];
@@ -35,7 +37,7 @@ function hasProgress() { return Boolean(campaign()?.stages.some(stage => stage.r
 function go(name) {
   if (ui.screen === 'play' && name !== 'play') pauseGame();
   // A message from an earlier screen should not stay on the next one.
-  if (Date.now() - (tell.at || 0) > 300) tell('');
+  if (Date.now() - toldAt > 300) tell('');
   for (const section of document.querySelectorAll('.screen')) section.hidden = section.id !== 'screen-' + name;
   ui.screen = name;
   const slot = SLOTS[name];
@@ -130,7 +132,7 @@ async function playStage(i) {
   const run = campaign()?.stages[i]?.run;
   if (!run) return;
   ui.playReturn = 'hub';
-  if (study.run?.id === run.id) { startRun(study.run,study.source); go('play'); }
+  if (study.run?.id === run.id) { startRun(study.run); go('play'); }
   else if (await loadSaved(run.id)) go('play');
 }
 el('hub-create').addEventListener('click',() => {
@@ -178,8 +180,8 @@ function renderModels(config) {
     el('model-choices').append(label,document.createElement('br'));
   }
 }
-el('model-choices').addEventListener('change',() => { if (study.config) showConnection(); });
 function renderModel() { if (study.config) showConnection(); }
+el('model-choices').addEventListener('change',renderModel);
 el('model-back').addEventListener('click',() => go('request'));
 el('model-settings').addEventListener('click',() => { ui.settingsReturn = 'model'; go('settings'); });
 el('generate').addEventListener('click',() => {
@@ -308,7 +310,7 @@ function renderResults() {
   el('results-play').innerText = ['Time: ' + (s.started ? s.seconds.toFixed(1) + ' s' : 'not started'),
     'Deaths: ' + s.deaths, 'Restarts: ' + s.restarts, 'Door reached: ' + (s.completed ? 'Yes' : 'No')].join('\n');
   el('results-level').innerText = baseline ? 'Practice level (hand-written)'
-    : ['Level: ' + run.layout.title, 'Model: ' + modelLabel(run.returned_model || run.requested_model),
+    : ['Level: ' + run.layout.title, 'Model: ' + runModel(run),
       'Requested difficulty: ' + (TITLE[run.difficulty] || run.difficulty)].join('\n');
   el('rating-box').hidden = baseline;
   if (ui.ratedSession !== s) { resetRating(); ui.ratedSession = s; }
@@ -320,7 +322,7 @@ function renderResults() {
 el('results-hub').addEventListener('click',() => go('hub'));
 el('results-replay').addEventListener('click',() => {
   // Same layout, new counters. No API call.
-  startRun(study.run,study.source);
+  startRun(study.run);
   go('play');
 });
 el('results-next').addEventListener('click',() => { prepareRequest('hub'); go('request'); });
@@ -328,7 +330,7 @@ el('results-next').addEventListener('click',() => { prepareRequest('hub'); go('r
 // ---------- 10 model comparison ----------
 const RESULT_TEXT = {valid:'Passed checks', invalid_output:'Rejected by checks', api_error:'No reply'};
 function runLabel(run) {
-  return savedDate(run.created_at) + ' · ' + modelLabel(run.returned_model || run.requested_model) + ' · ' +
+  return savedDate(run.created_at) + ' · ' + runModel(run) + ' · ' +
     (RESULT_TEXT[run.status] || run.status) + (run.layout ? ' · ' + run.layout.title : '');
 }
 async function renderCompare() {
@@ -349,34 +351,36 @@ function showComparison() {
     : a.prompt === b.prompt && a.difficulty === b.difficulty && a.rules_hash === b.rules_hash ? 'Same request: ' + a.prompt
     : 'Different requests or game rules, so this is not a fair comparison.';
   for (const [side,run] of [['a',a],['b',b]]) {
-    const body = el('compare-' + side).querySelector('.compare-body');
-    body.replaceChildren();
-    if (!run) continue;
-    const feedback = run.human_feedback || [];
-    const plays = feedback.filter(f => f.kind === 'play' && f.completed);
-    const ratings = feedback.filter(f => f.kind === 'rating');
-    body.append(Object.assign(document.createElement('h2'),{textContent:modelLabel(run.returned_model || run.requested_model)}));
-    if (run.layout) {
-      const canvas = Object.assign(document.createElement('canvas'),{width:960,height:540});
-      drawLayout(canvas,run.layout);
-      body.append(canvas);
-    }
-    for (const text of ['Request: ' + run.prompt,
-      'Difficulty: ' + (TITLE[run.difficulty] || run.difficulty),
-      'Result: ' + (RESULT_TEXT[run.status] || run.status) + (run.validation_errors?.length ? ' (' + run.validation_errors.join(' ') + ')' : ''),
-      'Door reached: ' + (plays.length ? 'Yes' : 'Not recorded'),
-      'Player rating: ' + (ratings.length ? ratings.at(-1).difficulty + '/5' : 'Not rated')]) {
-      body.append(Object.assign(document.createElement('p'),{textContent:text}));
-    }
-    const replay = Object.assign(document.createElement('button'),{type:'button', textContent:'Replay saved level', disabled:!run.replayable});
-    replay.addEventListener('click',async () => {
-      ui.playReturn = 'compare';
-      if (await loadSaved(run.id)) go('play');
-    });
-    body.append(replay);
-    if (!run.replayable) body.append(Object.assign(document.createElement('p'),{className:'note',
-      textContent:run.layout ? 'Made under older game rules, so it cannot be replayed.' : 'There is no level to replay.'}));
+    el('compare-' + side).querySelector('.compare-body').replaceChildren(...(run ? compareCard(run) : []));
   }
+}
+// One side of the comparison: model, side view, request, result, play and rating, and a replay button.
+function compareCard(run) {
+  const feedback = run.human_feedback || [];
+  const reached = feedback.some(f => f.kind === 'play' && f.completed);
+  const ratings = feedback.filter(f => f.kind === 'rating');
+  const card = [Object.assign(document.createElement('h2'),{textContent:runModel(run)})];
+  if (run.layout) {
+    const canvas = Object.assign(document.createElement('canvas'),{width:960,height:540});
+    drawLayout(canvas,run.layout);
+    card.push(canvas);
+  }
+  for (const text of ['Request: ' + run.prompt,
+    'Difficulty: ' + (TITLE[run.difficulty] || run.difficulty),
+    'Result: ' + (RESULT_TEXT[run.status] || run.status) + (run.validation_errors?.length ? ' (' + run.validation_errors.join(' ') + ')' : ''),
+    'Door reached: ' + (reached ? 'Yes' : 'Not recorded'),
+    'Player rating: ' + (ratings.length ? ratings.at(-1).difficulty + '/5' : 'Not rated')]) {
+    card.push(Object.assign(document.createElement('p'),{textContent:text}));
+  }
+  const replay = Object.assign(document.createElement('button'),{type:'button', textContent:'Replay saved level', disabled:!run.replayable});
+  replay.addEventListener('click',async () => {
+    ui.playReturn = 'compare';
+    if (await loadSaved(run.id)) go('play');
+  });
+  card.push(replay);
+  if (!run.replayable) card.push(Object.assign(document.createElement('p'),{className:'note',
+    textContent:run.layout ? 'Made under older game rules, so it cannot be replayed.' : 'There is no level to replay.'}));
+  return card;
 }
 el('compare-select-a').addEventListener('change',showComparison);
 el('compare-select-b').addEventListener('change',showComparison);
@@ -419,10 +423,8 @@ function drawLayout(canvas,layout) {
   const bricks = (x,y,w,h) => {
     g.save();
     g.translate(x-w/2,y-h/2);
-    g.fillStyle = g.createPattern(SPRITES.brick,'repeat');
-    g.fillRect(0,0,w,h);
-    g.fillStyle = '#73d2b4';
-    g.fillRect(0,0,w,4);
+    g.fillStyle = g.createPattern(SPRITES.brick,'repeat'); g.fillRect(0,0,w,h);
+    g.fillStyle = '#73d2b4'; g.fillRect(0,0,w,4);
     g.restore();
   };
   // Sky, hills and clouds from paintBackground()
@@ -433,7 +435,7 @@ function drawLayout(canvas,layout) {
   bricks(480,500,960,80);
   for (const p of layout.platforms) {
     // A moving platform shows its whole path as a faint track, as in the game.
-    if (p.move && p.move.axis !== 'none') {
+    if (isMoving(p)) {
       const w = p.width+(p.move.axis === 'x' ? 2*p.move.distance : 0), h = p.height+(p.move.axis === 'y' ? 2*p.move.distance : 0);
       g.fillStyle = 'rgba(115,210,180,.12)'; g.fillRect(p.x-w/2,p.y-h/2,w,h);
       g.strokeStyle = 'rgba(47,111,115,.45)'; g.lineWidth = 2; g.strokeRect(p.x-w/2,p.y-h/2,w,h);
@@ -466,9 +468,7 @@ function drawLayout(canvas,layout) {
   // Feet on the ground, or on the start ledge when the lava rises, as in the game.
   const floor = flood ? rules.rising_lava.start_ledge.top : ground;
   if (SPRITES.player) g.drawImage(SPRITES.player,rules.player.spawn_x-16,floor-48,32,48);
-  g.fillStyle = '#345b63';
-  g.font = '16px Arial';
-  g.textAlign = 'center';
+  g.fillStyle = '#345b63'; g.font = '16px Arial'; g.textAlign = 'center';
   g.fillText('EXIT',door.x,door.y-58);
   if (flood) {
     // How high the lava can climb, see-through so the platforms still show.
@@ -478,9 +478,7 @@ function drawLayout(canvas,layout) {
     g.fillStyle = '#883c27'; g.textAlign = 'right';
     g.fillText('highest the lava rises',940,top-10);
   }
-  g.textAlign = 'left';
-  g.font = '22px Arial';
-  g.fillStyle = '#345b63';
+  g.fillStyle = '#345b63'; g.font = '22px Arial'; g.textAlign = 'left';
   g.fillText(layout.title,26,40);
 }
 

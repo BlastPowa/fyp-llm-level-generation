@@ -8,7 +8,7 @@ module.exports = async function playLavaSurge(page, run) {
   const onTop = n => until(n => { const s = game.scene.getScene('Gameplay'), m = s.namedObjects.get('platform-'+n);
     return (s.player.body.blocked.down || s.player.body.touching.down) && Math.abs(s.player.body.bottom-(m.y-m.height/2)) < 4
       && Math.abs(s.player.x-m.x) < m.width/2+4; },n,2500);
-  await page.evaluate(run => { startRun(run,'replay'); go('play'); },run);
+  await page.evaluate(run => { startRun(run); go('play'); },run);
   await page.waitForTimeout(400); await page.locator('#resume').click(); await page.waitForTimeout(200);
   let step = 'start';
   try {

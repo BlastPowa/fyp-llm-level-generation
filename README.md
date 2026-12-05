@@ -135,7 +135,7 @@ The server saves one JSON record per generation in `../level-generation-runs/gen
 
 ## Testing
 
-Backend tests (25), using fixture replies and temporary folders:
+Backend tests (26), using fixture replies and temporary folders:
 
 ```
 python test_server.py -v

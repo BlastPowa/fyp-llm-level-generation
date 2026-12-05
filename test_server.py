@@ -14,8 +14,17 @@ from uuid import uuid4
 from server import GameServer
 from providers import PROVIDERS, request_claude, request_gemini, explain_http_error
 from level_testing import (
-    BASELINE, RISING_DEMO, TRAP_DEMO, RULES_HASH, PRESETS, STILL, validate_layout, feature_checks, choice_checks
+    RISING_DEMO, TRAP_DEMO, RULES_HASH, PRESETS, STILL, validate_layout, feature_checks, choice_checks
 )
+
+# A small valid level that the fixture replies start from: two platforms, one lava pit, no rising lava.
+BASELINE = {
+    "title": "Practice level",
+    "platforms": [{"x": 300, "y": 432, "width": 64, "height": 56, "move": STILL},
+                  {"x": 480, "y": 360, "width": 140, "height": 20, "move": STILL}],
+    "lava": [{"x": 650, "width": 80}],
+    "exit_y": 412, "rising_lava": {"enabled": False, "speed": 0, "delay": 0, "max_height": 0}
+}
 
 
 def fixture_transport(payload, key):

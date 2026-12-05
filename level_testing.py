@@ -3,7 +3,6 @@ import hashlib
 import json
 
 VERSION = "level-generation-v6-reacting-platforms"
-MODEL = "gpt-5.4-mini-2026-03-17"
 RULES = {
     "world": {"width": 960, "height": 540, "ground_y": 460},
     "player": {"spawn_x": 70, "spawn_y": 420, "width": 22, "height": 44,
@@ -60,6 +59,7 @@ SCHEMA = {
     },
     "required": ["title", "platforms", "lava", "exit_y", "rising_lava"]
 }
+# Fixed requests per difficulty. A request that matches one exactly also gets feature_checks in its record.
 PRESETS = {
     "easy": {
         "prompt": "Create an easy level with two low platforms and no lava. Leave a straightforward route to the door.",
@@ -72,14 +72,7 @@ PRESETS = {
         "platforms": 3, "lava": 2}
 }
 STILL = {"axis": "none", "distance": 0, "speed": 0}
-BASELINE = {
-    "title": "Practice level",
-    "platforms": [{"x": 300, "y": 432, "width": 64, "height": 56, "move": STILL},
-                  {"x": 480, "y": 360, "width": 140, "height": 20, "move": STILL}],
-    "lava": [{"x": 650, "width": 80}],
-    "exit_y": 412, "rising_lava": {"enabled": False, "speed": 0, "delay": 0, "max_height": 0}
-}
-# A hand-written practice level for reacting platforms: no rising lava, lava pools under the traps.
+# Hand-written practice level for reacting platforms (?practice=react): no rising lava, pools under the traps.
 TRAP_DEMO = {
     "title": "Reacting platforms practice",
     "platforms": [{"x": 240, "y": 410, "width": 96, "height": 16, "move": STILL, "react": "none"},
@@ -89,6 +82,7 @@ TRAP_DEMO = {
     "lava": [{"x": 410, "width": 110}, {"x": 580, "width": 100}], "exit_y": 172,
     "rising_lava": {"enabled": False, "speed": 0, "delay": 0, "max_height": 0}
 }
+# The hand-written practice level the game opens on: a staircase up to a raised door, with rising lava.
 RISING_DEMO = {
     "title": "Rising lava practice",
     "platforms": [{"x": 224, "y": 428, "width": 128, "height": 16, "move": STILL},
@@ -147,22 +141,6 @@ INSTRUCTIONS = (
 )
 
 
-def response_text(response):
-    if not isinstance(response, dict):
-        raise ValueError("The provider response was not an object.")
-    output = response.get("output")
-    if not isinstance(output, list):
-        raise ValueError("The provider response has no output list.")
-    chunks = []
-    for item in output:
-        if not isinstance(item, dict) or item.get("type") != "message":
-            continue
-        for part in item.get("content", []):
-            if isinstance(part, dict) and part.get("type") == "output_text" and isinstance(part.get("text"), str):
-                chunks.append(part["text"])
-    return "".join(chunks)
-
-
 def path_box(box):
     """The area a platform covers: itself if still, or its whole path if it moves. Returns centre x, y, width, height."""
     axis, distance = box["move"]["axis"], box["move"]["distance"]
@@ -174,6 +152,7 @@ def path_box(box):
 
 
 def validate_layout(layout):
+    """Every way the layout breaks the rules. An empty list means it can be built; nothing is ever repaired."""
     errors = []
     if not isinstance(layout, dict) or set(layout) != {"title", "platforms", "lava", "exit_y", "rising_lava"}:
         return ["Expected title, platforms, lava, exit_y and rising_lava."]
@@ -199,7 +178,7 @@ def validate_layout(layout):
             errors.append("The exit ledge must stay above the final lava surface.")
     elif any(flood[k] != 0 for k in ("speed", "delay", "max_height")):
         errors.append("Disabled rising lava must use zero speed, delay and max_height.")
-    platforms, moving, reacting = [], 0, 0
+    taken, moving, reacting = [], 0, 0  # taken: the area each platform checked so far covers
     for i, box in enumerate(layout["platforms"], 1):
         # react was added in v6; replies saved before it have none and still replay.
         if (not isinstance(box, dict) or set(box) - {"react"} != {"x", "y", "width", "height", "move"}
@@ -229,9 +208,9 @@ def validate_layout(layout):
         if not (32 <= box["width"] <= 160 and 16 <= box["height"] <= 64 and x-w/2 >= 160 and x+w/2 <= 800
                 and y-h/2 >= 110 and y+h/2 <= 460):
             errors.append(f"Platform {i} (including where it moves or slides to) exceeds the permitted size or build area.")
-        if any(abs(x-bx) < (w+bw)/2 and abs(y-by) < (h+bh)/2 for bx, by, bw, bh in platforms):
+        if any(abs(x-bx) < (w+bw)/2 and abs(y-by) < (h+bh)/2 for bx, by, bw, bh in taken):
             errors.append(f"Platform {i} overlaps another platform or its path.")
-        platforms.append((x, y, w, h))
+        taken.append((x, y, w, h))
     if moving > 4:
         errors.append("At most 4 platforms can move.")
     if reacting > 3:
@@ -269,9 +248,9 @@ def choice_checks(layout, choices):
 
 
 def feature_checks(layout, preset_id):
+    """Whether a reply to a preset request has the preset's platform and lava counts."""
     if preset_id not in PRESETS:
         return {}
     expected = PRESETS[preset_id]
     return {"platform_count": len(layout["platforms"]) == expected["platforms"],
             "lava_count": len(layout["lava"]) == expected["lava"]}
-

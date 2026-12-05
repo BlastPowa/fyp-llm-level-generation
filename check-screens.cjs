@@ -57,9 +57,10 @@ const BASE = 'http://127.0.0.1:8872/';
     assert.equal(generates(),before);
     assert.ok(Number(await page.locator('#platforms').inputValue()) >= 3);
     assert.ok((await page.locator('#request').inputValue()).length > 0);
+    // Untick rising lava first: Surprise me may tick it, and then the lava pits and door are locked.
+    await page.locator('#rising').uncheck(); await page.locator('#moving').uncheck();
     await page.locator('#platforms').selectOption('2');
     await page.locator('#lava-count').selectOption('1');
-    await page.locator('#rising').uncheck(); await page.locator('#moving').uncheck();
     await page.locator('#door').selectOption('normal');
     await page.locator('#request').fill('Create two platforms and a short lava pit');
     await shot('05-request');

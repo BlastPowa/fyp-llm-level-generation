@@ -26,7 +26,7 @@ async function generateAndPlay(page,{difficulty='medium'}={}) {
 }
 // Practice level straight from the hub.
 async function playPractice(page) {
-  await page.evaluate(() => { startRun({id:'baseline',layout:study.config.baseline},'practice'); go('play'); });
+  await page.evaluate(() => { startRun({id:'baseline',layout:study.config.baseline}); go('play'); });
   await page.locator('#resume').click();
 }
 module.exports = {openGame,newRequest,generateAndPlay,playPractice};

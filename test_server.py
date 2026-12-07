@@ -459,6 +459,24 @@ class GeminiTests(unittest.TestCase):
         self.assertEqual(self.server.api_keys["claude"], "sk-ant-fixture-private-test-value")
         self.assertEqual(self.server.api_keys["gemini"], "")
 
+    def test_three_data_sets_are_labelled_and_checked(self):
+        prompt = PRESETS["medium"]["prompt"]
+        for data_set, model in (("gemini", "gemini-3.5-flash-lite"), ("gpt", "gpt-5.4-mini-2026-03-17"),
+                                ("claude", "claude-haiku-4-5-20251001")):
+            status, run = self.call("/api/generate", {"prompt": prompt, "difficulty": "medium", "model": model,
+                                                      "data_set": data_set})
+            self.assertEqual(status, 200)
+            self.assertEqual(run["status"], "valid")
+            self.assertEqual(run["data_set"], data_set)
+        runs = self.call("/api/runs")[1]["runs"]
+        self.assertEqual(sorted(run["data_set"] for run in runs), ["claude", "gemini", "gpt"])
+        # A model from another company cannot be saved under a data set.
+        before = self.server.calls
+        wrong = self.call("/api/generate", {"prompt": prompt, "difficulty": "medium", "model": "claude-haiku-4-5-20251001",
+                                            "data_set": "gemini"})
+        self.assertEqual(wrong[0], 400)
+        self.assertEqual(self.server.calls, before)
+
     def test_unfinished_gemini_reply_is_rejected(self):
         self.server.transport = lambda payload, key: {
             "candidates": [{"finishReason": "MAX_TOKENS", "content": {"parts": [{"text": json.dumps(BASELINE)}]}}]}

@@ -23,7 +23,9 @@ ID_PATTERN = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
 REVIEW_REASONS = ("door_unreachable", "too_easy", "too_hard", "missing_requested", "other")
 # What the comparison screen gets from each record. The raw request and response payloads are left out.
 RUN_FIELDS = ("id", "created_at", "provider", "requested_model", "returned_model", "status", "prompt", "difficulty",
-              "version", "rules_hash", "latency_ms", "usage", "validation_errors", "choices", "human_feedback")
+              "version", "rules_hash", "latency_ms", "usage", "validation_errors", "choices", "human_feedback", "data_set")
+# The three data sets, run in this order: Gemini as the baseline, then GPT, then Claude.
+DATA_SETS = {"gemini": "gemini", "gpt": "openai", "claude": "claude"}
 PUBLIC_FILES = ("/", "/index.html", "/game.js", "/screens.js", "/style.css", "/vendor/phaser.min.js",
                 "/assets/player.png", "/assets/brick.png", "/assets/door.png")
 
@@ -341,6 +343,9 @@ class GameHandler(SimpleHTTPRequestHandler):
             raise ValueError("Select easy, medium or hard.")
         prompt = prompt.strip()
         choices = clean_choices(body.get("choices"))
+        data_set = body.get("data_set")
+        if data_set is not None and DATA_SETS.get(data_set) != provider:
+            raise ValueError("The data set does not match the model's company.")
         with self.server.lock:
             if not self.server.api_keys.get(provider):
                 return self.send_json(503, {"error": "Add your " + PROVIDERS[provider]["name"] + " API key in Settings."})
@@ -356,6 +361,8 @@ class GameHandler(SimpleHTTPRequestHandler):
                   "rules": RULES, "rules_hash": RULES_HASH, "status": "pending", "validation_errors": []}
         if choices is not None:
             record["choices"] = choices
+        if data_set is not None:
+            record["data_set"] = data_set
         record["request"] = payload_for(provider, model, prompt, difficulty)
         path = self.server.record_path(record["id"])
         started = time.monotonic()

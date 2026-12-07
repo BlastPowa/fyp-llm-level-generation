@@ -75,7 +75,7 @@ The ten screens follow the layout of the 2D wireframes, drawn in the game's own 
 7. **Preview:** the returned level is built up in the game one piece at a time (platforms, lava pits, the door, the player start), each labelled by name and listed under "Built from the reply". The screen also shows the checks it passed and the target difficulty. The player accepts or rejects it, and can only play it after accepting.
 8. **Gameplay:** Start is needed before anything moves. Pause (Esc or P) offers Resume, Retry, End level and Return to hub. Deaths, restarts and play time from the first move are counted.
 9. **Results:** time, deaths, restarts, door reached, the model, an optional rating, the Easy -> Medium -> Hard strip and Create next level. The session log and quick note are under it.
-10. **Compare:** two saved levels side by side with their request, difficulty, result, play and rating. Either can be replayed with no API call.
+10. **Compare:** the three data sets run, then two saved levels side by side with their request, difficulty, result, play and rating. Either can be replayed with no API call.
 
 Progress and the text size are kept in the browser on this computer. The API key never is.
 
@@ -93,9 +93,14 @@ Reviews and ratings are saved in the same record as the model's reply. Saving th
 
 A results table under the game records each attempt: time, model, result of the checks, reply time and tokens, what the level contains, the player's review, lava deaths, whether the door was reached, and the player's rating.
 
+## Three data sets
+
+The comparison follows the supervisor's plan: Gemini first as the baseline, then GPT, then Claude, each run through the same process. On the Compare screen, **Run Gemini, then GPT, then Claude** sends the request from the level request screen to Gemini 3.5 Flash-Lite, then GPT-5.4 mini, then Claude Haiku 4.5, one after another. Each reply goes through the same checks and is saved with its set name (`gemini`, `gpt` or `claude`). A table shows the result, reply time and tokens for each set, and any level that passed can be played from there. A model with no saved key is skipped and shown as skipped.
+
 ## Study plan
 
 - One shared test game, with the same requests, objects and movement rules for every model.
+- Three data sets: Gemini as the baseline, then GPT, then Claude, reviewed together for outliers, the most useful model and how differently the models approach the task.
 - Each request repeated several times, keeping every reply, including failures.
 - Measures: valid replies, requested features present, completion, retries, reply time and cost per usable level.
 - Easy, medium and hard requests compared to see whether levels really get harder.
@@ -129,13 +134,13 @@ Requirements: Windows, Python 3 and a browser. No packages need installing for t
 3. Click **Start**, then **New game**. Fill in the request, pick a model and click **Generate level**. The list has Claude Haiku 4.5, Sonnet 4.6 and Opus 4.6, GPT-5.4 mini, Gemini 3.8 Flash and Gemini 3.5 Flash-Lite; models without a saved key are greyed out. Claude and OpenAI calls are paid. Gemini Flash and Flash-Lite have a free tier, but Google may use free-tier requests to improve its products. Accept or reject the level, play it, then rate it.
 4. Saved levels can be played from the level map or the comparison screen with no API call. They are checked again with today's rules and are never repaired.
 
-Every model gets the same request, rules and schema, and every reply goes through the same validator. The Gemini adapter uses the `generateContent` endpoint with a JSON schema and has only been tested against fixture replies so far. The OpenAI adapter needs API credit; a ChatGPT Plus subscription does not include any.
+Every model gets the same request, rules and schema, and every reply goes through the same validator. The Gemini adapter uses the `generateContent` endpoint with a JSON schema. Gemini 3.5 Flash-Lite returned valid levels on 2 December. The OpenAI adapter needs API credit; a ChatGPT Plus subscription does not include any.
 
 The server saves one JSON record per generation in `../level-generation-runs/generations`, outside this repository.
 
 ## Testing
 
-Backend tests (26), using fixture replies and temporary folders:
+Backend tests (27), using fixture replies and temporary folders:
 
 ```
 python test_server.py -v

@@ -1,8 +1,8 @@
 @echo off
 cd /d "%~dp0"
 if exist "%USERPROFILE%\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe" (
-  "%USERPROFILE%\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe" start_game.py
+  "%USERPROFILE%\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe" server\app.py
 ) else (
-  python start_game.py
+  python server\app.py
 )
 pause

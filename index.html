@@ -3,8 +3,27 @@
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Reach the door</title>
-  <link rel="stylesheet" href="style.css">
-  <script defer src="vendor/phaser.min.js"></script><script defer src="game.js"></script><script defer src="screens.js"></script>
+  <link rel="stylesheet" href="css/style.css">
+  <script defer src="vendor/phaser.min.js"></script>
+  <script defer src="js/core/shared.js"></script>
+  <script defer src="js/levels/describe.js"></script>
+  <script defer src="js/core/navigation.js"></script>
+  <script defer src="js/levels/side-view.js"></script>
+  <script defer src="js/levels/rejection-marks.js"></script>
+  <script defer src="js/levels/rejections.js"></script>
+  <script defer src="js/game/scene-build.js"></script>
+  <script defer src="js/game/scene-platforms.js"></script>
+  <script defer src="js/game/scene-play.js"></script>
+  <script defer src="js/game/scene.js"></script>
+  <script defer src="js/levels/generate.js"></script>
+  <script defer src="js/levels/saved-levels.js"></script>
+  <script defer src="js/screens/screen-menu.js"></script>
+  <script defer src="js/screens/screen-request.js"></script>
+  <script defer src="js/screens/screen-preview.js"></script>
+  <script defer src="js/screens/screen-play.js"></script>
+  <script defer src="js/screens/screen-results.js"></script>
+  <script defer src="js/screens/screen-compare.js"></script>
+  <script defer src="js/core/start.js"></script>
 </head>
 <body>
 <main>
@@ -108,7 +127,7 @@
   <section class="screen" id="screen-preview" hidden>
     <h1>Level preview</h1>
     <div class="row">
-      <div class="slot wide" id="slot-preview"></div>
+      <div class="slot wide" id="slot-preview"><canvas id="preview-rejected" class="side-view" width="960" height="540" style="display:none"></canvas></div>
       <div>
         <p>Status: <b id="preview-state">Waiting</b></p>
         <ul id="preview-checks" class="plain"></ul>

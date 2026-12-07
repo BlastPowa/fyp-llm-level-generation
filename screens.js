@@ -330,12 +330,14 @@ el('results-next').addEventListener('click',() => { prepareRequest('hub'); go('r
 // ---------- 10 model comparison ----------
 const RESULT_TEXT = {valid:'Passed checks', invalid_output:'Rejected by checks', api_error:'No reply'};
 function runLabel(run) {
-  return savedDate(run.created_at) + ' · ' + runModel(run) + ' · ' +
+  const set = DATA_SETS.find(s => s.id === run.data_set);
+  return savedDate(run.created_at) + ' · ' + (set ? set.name + ' set · ' : '') + runModel(run) + ' · ' +
     (RESULT_TEXT[run.status] || run.status) + (run.layout ? ' · ' + run.layout.title : '');
 }
 async function renderCompare() {
   try { ui.runs = (await api('/api/runs')).runs; }
   catch (error) { ui.runs = []; tell('Saved levels could not be read: ' + error.message,true); }
+  showSetsRequest();
   ['a','b'].forEach((side,n) => {
     const select = el('compare-select-' + side), keep = select.value;
     select.replaceChildren(...ui.runs.map(run => new Option(runLabel(run),run.id)));
@@ -385,6 +387,67 @@ function compareCard(run) {
 el('compare-select-a').addEventListener('change',showComparison);
 el('compare-select-b').addEventListener('change',showComparison);
 el('compare-back').addEventListener('click',() => go(ui.compareReturn));
+
+// ---------- three data sets: the same request to Gemini, then GPT, then Claude ----------
+const DATA_SETS = [{id:'gemini', name:'Gemini', model:'gemini-3.5-flash-lite'},
+  {id:'gpt', name:'GPT', model:'gpt-5.4-mini-2026-03-17'}, {id:'claude', name:'Claude', model:'claude-haiku-4-5-20251001'}];
+// The request comes from the level request screen, so every set gets exactly the same words.
+function setsRequest() {
+  const picked = choices(), level = difficulty();
+  return {picked, level, prompt:buildPrompt(picked,level)};
+}
+function showSetsRequest() {
+  const {level,prompt} = setsRequest();
+  el('sets-request').textContent = 'Request (' + TITLE[level] + '): ' + prompt + ' Change it on the level request screen.';
+}
+// Token counts are named differently by each company.
+function tokenText(usage={}) {
+  const input = usage.input_tokens ?? usage.prompt_tokens ?? usage.promptTokenCount;
+  const output = usage.output_tokens ?? usage.completion_tokens ?? usage.candidatesTokenCount;
+  return input == null ? '–' : input + ' / ' + output;
+}
+function setRow(set,run,result) {
+  const row = document.createElement('tr');
+  const level = document.createElement('td');
+  if (run?.status === 'valid') {
+    const play = Object.assign(document.createElement('button'),{type:'button', textContent:'Play'});
+    play.addEventListener('click',async () => {
+      ui.playReturn = 'compare';
+      if (await loadSaved(run.id)) go('play');
+    });
+    level.append(play);
+  } else level.textContent = '–';
+  const cells = [set.name, modelLabel(set.model), result,
+    run?.latency_ms != null ? (run.latency_ms/1000).toFixed(1) + ' s' : '–', tokenText(run?.usage)];
+  row.append(...cells.map(text => Object.assign(document.createElement('td'),{textContent:text})), level);
+  return row;
+}
+el('run-sets').addEventListener('click',async () => {
+  if (study.busy || study.reviewing) return;
+  const {picked,level,prompt} = setsRequest();
+  const body = el('sets-table').querySelector('tbody');
+  body.replaceChildren();
+  el('sets-table').hidden = false;
+  el('run-sets').disabled = true;
+  try {
+    for (const set of DATA_SETS) {
+      el('run-sets').textContent = 'Waiting for ' + set.name + '…';
+      if (!providerOf(set.model)?.configured) { body.append(setRow(set,null,'Skipped: no API key saved')); continue; }
+      try {
+        const run = await api('/api/generate',{prompt,difficulty:level,model:set.model,choices:picked,data_set:set.id});
+        const errors = (run.validation_errors || []).join(' ');
+        body.append(setRow(set,run,run.status === 'valid' ? 'Passed checks'
+          : run.status === 'api_error' ? 'No reply: ' + (run.error || 'API error') : 'Rejected: ' + errors));
+      } catch (error) {
+        body.append(setRow(set,null,'No reply: ' + (error.message || error)));
+      }
+    }
+  } finally {
+    el('run-sets').disabled = false;
+    el('run-sets').textContent = 'Run Gemini, then GPT, then Claude';
+    await renderCompare();
+  }
+});
 
 // ---------- side view for results and comparison, drawn with the game's sprites ----------
 const SPRITES = {};

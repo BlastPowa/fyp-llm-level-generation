@@ -203,6 +203,16 @@
   <!-- 10 Model comparison -->
   <section class="screen" id="screen-compare" hidden>
     <h1>Compare models using the same request</h1>
+    <div class="box" id="sets-box">
+      <h2>Three data sets</h2>
+      <p>Sends the same request to Gemini 3.5 Flash-Lite first as the baseline, then GPT-5.4 mini, then Claude Haiku 4.5. Each reply is checked and saved under its set.</p>
+      <p class="note" id="sets-request"></p>
+      <button id="run-sets" type="button">Run Gemini, then GPT, then Claude</button>
+      <table class="log" id="sets-table" hidden>
+        <thead><tr><th>Set</th><th>Model</th><th>Result</th><th>Reply time</th><th>Tokens (in / out)</th><th>Level</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
     <p class="box" id="compare-match"></p>
     <div class="row">
       <div id="compare-a"><select id="compare-select-a" aria-label="First saved level"></select><div class="compare-body"></div></div>

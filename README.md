@@ -1,6 +1,6 @@
 # Reach the Door
 
-Prototype for my final year project, *Large Language Models for Playable Level Generation and Difficulty Progression* (Paul Adelabu, TU Dublin).
+Prototype for my final year project, *Large Language Models for Playable Level Generation and Difficulty Progression* 
 
 A simple 2D platformer made with Phaser. You ask an AI model (Gemini, GPT or Claude) for a level, the game checks the reply against fixed rules, and then you play it: move, jump, avoid the lava and reach the door. Every reply is saved so the models can be compared on the same request.
 

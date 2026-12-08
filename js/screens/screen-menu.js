@@ -30,10 +30,7 @@ document.getElementById('open-settings').addEventListener('click', () => {
   ui.settingsReturn = 'menu';
   go('settings');
 });
-document.getElementById('open-compare').addEventListener('click', () => {
-  ui.compareReturn = 'menu';
-  go('compare');
-});
+document.getElementById('open-compare').addEventListener('click', () => go('compare'));
 
 // Settings.
 function applyTextSize(size) {

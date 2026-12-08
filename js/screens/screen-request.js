@@ -67,26 +67,8 @@ function syncForm() {
   lockDoorAndLava();
 }
 
-function pickOne(list) {
-  return list[Math.floor(Math.random() * list.length)];
-}
-
-// Fills the form with supported features only.
-function surpriseMe() {
-  document.getElementById('platforms').value = pickOne(['3', '4', '5']);
-  document.getElementById('lava-count').value = pickOne(['1', '2']);
-  document.getElementById('door').value = pickOne(['normal', 'high']);
-  document.getElementById('rising').checked = Math.random() < 0.7;
-  document.getElementById('moving').checked = Math.random() < 0.5;
-  document.getElementById('reacting').checked = Math.random() < 0.5;
-  document.getElementById('request').value = pickOne(['Let me reach the door with a few simple jumps.', 'Make the last jump the hardest.',
-    'Use the platforms to climb over the lava.']);
-  syncForm();
-}
-
 document.getElementById('rising').addEventListener('change', syncForm);
 syncForm();
-document.getElementById('surprise').addEventListener('click', surpriseMe);
 document.getElementById('request-back').addEventListener('click', () => {
   const back = ui.requestReturn === 'menu' && !hasProgress() ? 'menu' : 'hub';
   go(back);

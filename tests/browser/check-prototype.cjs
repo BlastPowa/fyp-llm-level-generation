@@ -53,7 +53,7 @@ const {openGame,newRequest,generateAndPlay} = require('./check-helpers.cjs');
     console.log('Unfinished levels are shown as not finished; the quick note copies request, result and Issue noted');
 
     // Saved levels replay from the comparison screen with no API call and are logged as replays.
-    await page.evaluate(() => { ui.compareReturn = 'menu'; go('compare'); });
+    await page.evaluate(() => { go('compare'); });
     await page.waitForFunction(id => ui.runs.some(run => run.id === id),original.id);
     await page.locator('#compare-select-a').selectOption(original.id);
     const before = posts.length;

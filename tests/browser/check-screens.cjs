@@ -49,15 +49,9 @@ const BASE = process.env.BASE_URL || 'http://127.0.0.1:8872/';
     assert.equal(await screen(),'menu');
     console.log('Startup, menu and settings work; text size changes; no key in browser storage');
 
-    // 05 Request: Surprise me fills supported choices only and calls nothing.
+    // 05 Request: the form keeps what was picked.
     await page.locator('#new-game').click();
     assert.equal(await screen(),'request');
-    const before = generates();
-    await page.locator('#surprise').click();
-    assert.equal(generates(),before);
-    assert.ok(Number(await page.locator('#platforms').inputValue()) >= 3);
-    assert.ok((await page.locator('#request').inputValue()).length > 0);
-    // Untick rising lava first: Surprise me may tick it, and then the lava pits and door are locked.
     await page.locator('#rising').uncheck(); await page.locator('#moving').uncheck();
     await page.locator('#platforms').selectOption('2');
     await page.locator('#lava-count').selectOption('1');
@@ -85,9 +79,10 @@ const BASE = process.env.BASE_URL || 'http://127.0.0.1:8872/';
     await page.locator('#request-next').click();
     assert.equal(await page.locator('input[name="model"]:checked').inputValue(),'claude-sonnet-4-6');
     await shot('06-model');
-    console.log('Request and model choice survive Back; Surprise me calls nothing');
+    console.log('Request and model choice survive Back');
 
     // 07 Preview: duplicate clicks send one request; the level is locked until accepted.
+    const before = generates();
     await page.locator('#generate').dblclick();
     await page.locator('#generate').click({force:true}).catch(() => {});
     await page.waitForFunction(() => !study.busy && ui.previewState === 'review');

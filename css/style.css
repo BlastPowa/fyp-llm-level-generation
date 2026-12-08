@@ -79,6 +79,8 @@ canvas.side-view, .compare-body canvas { width: 100%; border: 2px solid #496c73;
 .why li { color: #8e2f1f; margin: 2px 0; }
 .player-note { margin: 10px 0; border-color: #9fc9b8; background: #f2faf5; }
 .player-note .comment { font-style: italic; }
+#compare-match { margin: 0 0 18px; line-height: 1.45; }
+#compare-match strong { font-size: 1.35rem; color: #000; }
 fieldset { border: 1px solid var(--line); border-radius: 8px; background: #fff; margin: 20px 0 0; padding: 12px 16px; }
 legend { font-weight: 600; padding: 0 6px; }
 #progression { font-weight: 600; }

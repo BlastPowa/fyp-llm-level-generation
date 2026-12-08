@@ -4,7 +4,7 @@
 const study = {config: null, run: null, row: null, session: null, busy: false, reviewing: false,
   pending: null, feedback: '', lastFeedback: '', builtRun: null};
 // The screen on show.
-const ui = {screen: null, paused: true, settingsReturn: 'menu', compareReturn: 'menu', requestReturn: 'menu',
+const ui = {screen: null, paused: true, settingsReturn: 'menu', requestReturn: 'menu',
   playReturn: 'hub', previewState: 'idle', ratedSession: null, runs: []};
 // The three levels of a game, in order, and their names.
 const TARGETS = ['easy', 'medium', 'hard'];
@@ -108,7 +108,7 @@ function apiIssue(error) {
 
 // Busy: controls are greyed out while a request runs, so nothing is sent twice.
 const BUSY_BUTTONS = ['restart', 'request', 'platforms', 'lava-count', 'rising', 'moving', 'reacting',
-  'accept', 'reject', 'reject-confirm', 'regenerate', 'retry-generation', 'rating-save', 'surprise', 'results-replay'];
+  'accept', 'reject', 'reject-confirm', 'regenerate', 'retry-generation', 'rating-save', 'results-replay'];
 
 function setBusy(busy) {
   study.busy = busy;
